@@ -14,6 +14,7 @@
     [switch]$RetireExistingNewCode,
     [Nullable[datetime]]$ExpiryDate,
     [switch]$NoExpiry,
+    [switch]$ExpiryPending,
     [switch]$ClearExpiry,
     [Nullable[datetime]]$ProductionDate,
     [Nullable[double]]$ShelfLifeValue,
@@ -319,8 +320,9 @@ function Add-ShelfLife([datetime]$StartDate, [double]$Value, [string]$Unit) {
     }
 }
 
-function Resolve-ReplenishmentExpiry([Nullable[datetime]]$ExplicitDate, [Nullable[datetime]]$ProducedOn, [Nullable[double]]$Life, [string]$Unit, [bool]$NoExpiry) {
-    if ($NoExpiry -and ($null -ne $ExplicitDate -or $null -ne $ProducedOn -or $null -ne $Life)) { throw '本批无效期不能与到期日、生产日期或保质期一起填写' }
+function Resolve-ReplenishmentExpiry([Nullable[datetime]]$ExplicitDate, [Nullable[datetime]]$ProducedOn, [Nullable[double]]$Life, [string]$Unit, [bool]$NoExpiry, [bool]$ExpiryPending = $false) {
+    if ($NoExpiry -and $ExpiryPending) { throw '本批不能同时标为无到期日和效期待补' }
+    if (($NoExpiry -or $ExpiryPending) -and ($null -ne $ExplicitDate -or $null -ne $ProducedOn -or $null -ne $Life)) { throw '本批无到期日或效期待补时不能同时登记批次日期或保质期' }
     if (($null -ne $ProducedOn) -xor ($null -ne $Life)) { throw '登记批次时，生产日期和保质期必须一起提供' }
     $calculated = $null
     if ($null -ne $ProducedOn) {
@@ -329,6 +331,13 @@ function Resolve-ReplenishmentExpiry([Nullable[datetime]]$ExplicitDate, [Nullabl
     }
     if ($null -ne $ExplicitDate) { return ([datetime]$ExplicitDate).Date }
     return $calculated
+}
+
+function Add-ReplenishmentExpiryNote([string]$Note, [bool]$NoExpiry, [bool]$ExpiryPending) {
+    $tag = if ($NoExpiry) { '本批无到期日' } elseif ($ExpiryPending) { '本批效期待补' } else { '' }
+    if (-not $tag -or $tag -in @($Note -split '；')) { return $Note }
+    if (-not $Note) { return $tag }
+    return "$Note；$tag"
 }
 
 function Get-CanonicalSkuMap($Rows) {
@@ -1170,7 +1179,12 @@ function Invoke-BatchSkuMaintenance([object[]]$Operations) {
         $productionDateValue = if ($productionRaw) { Convert-BatchDate $productionRaw $operationDate '生产日期' } else { $null }
         $expiryRaw = Get-BatchArgument $arguments 'expiry_date'
         $explicitExpiry = if ($expiryRaw) { Convert-BatchDate $expiryRaw $operationDate '到期日期' } else { $null }
-        $expiry = Resolve-ReplenishmentExpiry $explicitExpiry $productionDateValue $shelfLife $shelfUnit ((Get-BatchArgument $arguments 'no_expiry') -eq $true)
+        $noExpiryValue = (Get-BatchArgument $arguments 'no_expiry') -eq $true
+        $expiryPendingValue = (Get-BatchArgument $arguments 'expiry_pending') -eq $true
+        $expiry = Resolve-ReplenishmentExpiry $explicitExpiry $productionDateValue $shelfLife $shelfUnit $noExpiryValue $expiryPendingValue
+        if ($noExpiryValue -or $expiryPendingValue) {
+            $noteValue = Add-ReplenishmentExpiryNote $noteValue $noExpiryValue $expiryPendingValue
+        }
         $salesQuantity = [double]$quantityValue * $unitsPerPack
         $incomingUnitCost = [double]$purchaseAmountValue / $salesQuantity
         $beforeQuantity = if ($newSku) { 0.0 } else { Convert-ToNullableNumber (Get-CellValue $cells $skuSchema.CostBookQuantity.Index) }; if ($null -eq $beforeQuantity) { $beforeQuantity = 0.0 }
@@ -1211,7 +1225,7 @@ function Invoke-BatchSkuMaintenance([object[]]$Operations) {
         Set-WorkingRow $replenishmentRows $rowNumber $rowCells
         $matrix=@();$matrix+=,$rowCells;$writes.Add(@{shortcut='+cells-set';input=@{sheet_name='补货记录';range="A${rowNumber}:T${rowNumber}";cells=$matrix}})
         $expectedSku[[string]$skuRowNumber]=[pscustomobject]@{baseline=Convert-ToNullableNumber (Get-CellValue $cells $skuSchema.BaselineUnitCost.Index);moving=$afterAverage;quantity=$afterQuantity;status=Get-CellValue $cells $skuSchema.CostStatus.Index}
-        $expectedReplenishment[[string]$rowNumber]=[pscustomobject]@{goods_code=$displayCode;quantity=[double]$quantityValue;purchase_amount=[double]$purchaseAmountValue;batch_id=$batchId;after_quantity=$afterQuantity;after_average=$afterAverage;expiry_date=$expiry};$null=$formulaRows.Add($rowNumber)
+        $expectedReplenishment[[string]$rowNumber]=[pscustomobject]@{goods_code=$displayCode;quantity=[double]$quantityValue;purchase_amount=[double]$purchaseAmountValue;batch_id=$batchId;after_quantity=$afterQuantity;after_average=$afterAverage;expiry_date=$expiry;expiry_note=$(if($noExpiryValue -or $expiryPendingValue){$noteValue})};$null=$formulaRows.Add($rowNumber)
         $results.Add([pscustomobject]@{row=$rowNumber;sku_master_row=$skuRowNumber;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=[double]$quantityValue;sales_unit_quantity=$salesQuantity;purchase_amount=[double]$purchaseAmountValue;payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;production_date=$(if($productionDateValue){$productionDateValue.ToString('yyyy-MM-dd')}else{$null});expiry_date=$(if($expiry){$expiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSku){$(if($DryRun){'will_create_pending_profile'}else{'created_pending_profile'})}elseif($mappingUpdate){$(if($DryRun){'will_attach_kw_by_csx'}else{'attached_kw_by_csx'})}elseif($duplicateResolutionRows.Count-gt0){'matched_unique_active_platform_sku'}else{'matched'});duplicate_rows_ignored=@($duplicateResolutionRows|Sort-Object);affected_tables=@('补货记录','SKU成本主表');remote_replay=$false})
     }
 
@@ -1220,7 +1234,21 @@ function Invoke-BatchSkuMaintenance([object[]]$Operations) {
     }
     Set-AtomicCellOperations $writes.ToArray()
     foreach($entry in $expectedSku.GetEnumerator()) { $row=[int]$entry.Key;$e=$entry.Value;$a=Get-SingleSheetRow 'SKU成本主表' "A${row}:Z${row}";if($null-eq$a -or -not(Test-NullableNumberEqual (Get-CellValue $a $skuSchema.BaselineUnitCost.Index) $e.baseline) -or -not(Test-NullableNumberEqual (Get-CellValue $a $skuSchema.MovingAverageCost.Index) $e.moving) -or -not(Test-NullableNumberEqual (Get-CellValue $a $skuSchema.CostBookQuantity.Index) $e.quantity) -or [string](Get-CellValue $a $skuSchema.CostStatus.Index)-ne[string]$e.status){throw "批量 SKU 维护写后校验失败：SKU成本主表第 $row 行"} }
-    foreach($entry in $expectedReplenishment.GetEnumerator()) { $row=[int]$entry.Key;$e=$entry.Value;$a=Get-SingleSheetRow '补货记录' "A${row}:T${row}";if($null-eq$a -or [string](Get-CellValue $a 1)-ne[string]$e.goods_code -or -not(Test-NullableNumberEqual (Get-CellValue $a 2) $e.quantity) -or -not(Test-NullableNumberEqual (Get-CellValue $a 5) $e.purchase_amount) -or [string](Get-CellValue $a 19)-ne[string]$e.batch_id -or -not(Test-NullableNumberEqual (Get-CellValue $a 9) $e.after_quantity) -or -not(Test-NullableNumberEqual (Get-CellValue $a 10) $e.after_average) -or (Convert-ToDateValue (Get-CellValue $a 18)) -ne $e.expiry_date){throw "批量补货写后校验失败：补货记录第 $row 行"} }
+    foreach($entry in $expectedReplenishment.GetEnumerator()) {
+        $row = [int]$entry.Key
+        $e = $entry.Value
+        $a = Get-SingleSheetRow '补货记录' "A${row}:T${row}"
+        if ($null -eq $a -or [string](Get-CellValue $a 1) -ne [string]$e.goods_code -or
+            -not (Test-NullableNumberEqual (Get-CellValue $a 2) $e.quantity) -or
+            -not (Test-NullableNumberEqual (Get-CellValue $a 5) $e.purchase_amount) -or
+            [string](Get-CellValue $a 19) -ne [string]$e.batch_id -or
+            -not (Test-NullableNumberEqual (Get-CellValue $a 9) $e.after_quantity) -or
+            -not (Test-NullableNumberEqual (Get-CellValue $a 10) $e.after_average) -or
+            (Convert-ToDateValue (Get-CellValue $a 18)) -ne $e.expiry_date -or
+            ($e.expiry_note -and [string](Get-CellValue $a 13) -ne $e.expiry_note)) {
+            throw "批量补货写后校验失败：补货记录第 $row 行"
+        }
+    }
     if($formulaRows.Count-gt 0){$ranges=@($formulaRows|Sort-Object|ForEach-Object{"D${_}:E${_},G${_}:G${_},U${_}:U${_}"})-join',';Assert-FormulaRange '补货记录' $ranges}
     return [pscustomobject]@{operations=$results.ToArray();operation_count=$results.Count;write_operation_count=$writes.Count;master_read_count=1;replenishment_read_count=1}
 }
@@ -1969,7 +1997,10 @@ switch ($Action) {
         $beforeQuantity = if ($newSkuPending) { 0.0 } else { Convert-ToNullableNumber (Get-CellValue $skuTarget.cells $skuSchema.CostBookQuantity.Index) }
         if ($null -eq $beforeQuantity) { $beforeQuantity = 0.0 }
         $beforeAverage = if ($newSkuPending) { $null } else { Convert-ToNullableNumber (Get-CellValue $skuTarget.cells $skuSchema.MovingAverageCost.Index) }
-        $computedExpiry = Resolve-ReplenishmentExpiry $ExpiryDate $ProductionDate $ShelfLifeValue $ShelfLifeUnit ([bool]$NoExpiry)
+        $computedExpiry = Resolve-ReplenishmentExpiry $ExpiryDate $ProductionDate $ShelfLifeValue $ShelfLifeUnit ([bool]$NoExpiry) ([bool]$ExpiryPending)
+        $replenishmentNote = if ($NoExpiry -or $ExpiryPending) {
+            Add-ReplenishmentExpiryNote $Note ([bool]$NoExpiry) ([bool]$ExpiryPending)
+        } else { $Note }
         $rows = Get-SheetRows '补货记录' 'A2:T1001'
         # 批次ID同时承担远端幂等键：本地进程即使在飞书写入后、事件日志落盘前崩溃，
         # 重试也会复用原行，而不是再次增加库存。
@@ -2055,7 +2086,7 @@ switch ($Action) {
         Set-OneRow '补货记录' "F${rowNumber}:F${rowNumber}" @($purchaseAmountValue)
         $gFormulaMatrix = @(); $gFormulaMatrix += ,@(@{formula="=IF(OR(E${rowNumber}=`"`",F${rowNumber}=`"`"),`"`",F${rowNumber}/E${rowNumber})"})
         Set-CellMatrix '补货记录' "G${rowNumber}:G${rowNumber}" $gFormulaMatrix
-        Set-OneRow '补货记录' "L${rowNumber}:N${rowNumber}" @($paymentDateValue,$paymentAmountValue,$Note)
+        Set-OneRow '补货记录' "L${rowNumber}:N${rowNumber}" @($paymentDateValue,$paymentAmountValue,$replenishmentNote)
         Set-OneRow '补货记录' "O${rowNumber}:T${rowNumber}" @(
             $productId,
             $(if($ProductionDate){Convert-ToExcelSerial ([datetime]$ProductionDate)}else{$null}),
@@ -2078,10 +2109,11 @@ switch ($Action) {
             @{shortcut='+cells-set';input=@{sheet_name='SKU成本主表';range="$($skuSchema.LastCostUpdate.Column)$($skuTarget.row_number):$($skuSchema.LastCostUpdate.Column)$($skuTarget.row_number)";cells=$masterUpdatedAtCells}}
         )
         $reference = "$GoodsCode x$quantityValue"
-        if ($computedExpiry -or $NoExpiry) {
+        if ($computedExpiry -or $NoExpiry -or $ExpiryPending) {
             $expiryCheckRow = Get-SingleSheetRow '补货记录' "A${rowNumber}:T${rowNumber}"
             if ((Get-CellValue $expiryCheckRow 19) -ne $batchId -or
-                (Convert-ToDateValue (Get-CellValue $expiryCheckRow 18)) -ne $computedExpiry) {
+                (Convert-ToDateValue (Get-CellValue $expiryCheckRow 18)) -ne $computedExpiry -or
+                (($NoExpiry -or $ExpiryPending) -and [string](Get-CellValue $expiryCheckRow 13) -ne [string]$replenishmentNote)) {
                 throw "补货到期日写后校验失败：补货记录第 $rowNumber 行"
             }
         }

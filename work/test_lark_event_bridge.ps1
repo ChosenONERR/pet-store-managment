@@ -134,7 +134,7 @@ function Invoke-CostSnapshotRebuild {
 function New-TestActionArguments([hashtable]$Values) {
     $arguments = [ordered]@{
         date=$null;order_no=$null;daily_order_no=$null;person=$null;items=$null;goods_code=$null;transition_code=$null;new_goods_code=$null
-        retire_existing_new_code=$null;expiry_date=$null;clear_expiry=$null;production_date=$null;shelf_life_value=$null
+        retire_existing_new_code=$null;expiry_date=$null;no_expiry=$null;expiry_pending=$null;clear_expiry=$null;production_date=$null;shelf_life_value=$null
         shelf_life_unit=$null;quantity=$null;purchase_amount=$null;payment_amount=$null;payment_date=$null;amount=$null
         delivery_fee=$null;receipt_status=$null;platform=$null;note=$null;mode=$null
     }
@@ -404,6 +404,14 @@ try {
     $pretendNone = New-TestCodexAction 'Replenishment' @{goods_code='kw1104';quantity=2;purchase_amount=20;no_expiry=$true}
     Set-ReplenishmentExpirySourceFacts @($pretendNone) '昨天补货 KW1104 2包20元，暂时没有到期日期' $dateEvent
     if (-not (Get-ReplenishmentExpiryQuestion @($pretendNone))) { throw '缺少日期证据时不得擅自认定无效期' }
+    $textOnly = New-TestCodexAction 'Replenishment' @{goods_code='kw1104';quantity=2;purchase_amount=20;note='没有过期日期'}
+    Set-ReplenishmentExpirySourceFacts @($textOnly) '昨天补货 KW1104 2包20元，没有过期日期' $dateEvent
+    if (-not $textOnly.arguments.no_expiry -or (Get-ReplenishmentExpiryQuestion @($textOnly))) { throw '用户明确无效期不应只写在备注' }
+    Set-ReplenishmentExpirySourceFacts @($textOnly) '昨天补货 KW1104 2包20元，到期日暂时不知道，先留空' $dateEvent
+    if (-not $textOnly.arguments.expiry_pending -or $textOnly.arguments.no_expiry -or (Get-ReplenishmentExpiryQuestion @($textOnly))) { throw '原消息效期先留空未进入待补状态' }
+    $otherLot = New-TestCodexAction 'Replenishment' @{goods_code='kw1113';quantity=2;purchase_amount=20;no_expiry=$true}
+    Set-ReplenishmentExpirySourceFacts @($textOnly,$otherLot) '昨天补货 KW1104 2包20元，没有过期日期；KW1113 2包20元' $dateEvent
+    if (-not $textOnly.arguments.no_expiry -or $otherLot.arguments.no_expiry -or $otherLot.arguments.expiry_pending) { throw '不同 SKU 的效期状态被混用' }
     $expiryDraft = Invoke-TestMessage 'draft-missing-expiry' '昨天补货效期追问批量测试'
     $expiryPending = Read-PendingConfirmation
     if ($expiryDraft.ack -notmatch 'kw1104.*数量 6.*¥330' -or $expiryDraft.ack -notmatch '有到期日吗' -or -not $expiryPending.awaiting_replenishment_expiry -or -not $expiryPending.needs_information -or $script:testBatchCalls.Count -or $script:testCalls.Count) { throw '多项补货缺效期时未挡住整批预览与写入' }
@@ -431,6 +439,44 @@ try {
     $singleConfirm = Invoke-TestMessage 'confirm-single-expiry' '确认'
     $final = $script:testCalls[-1]
     if ($final.action -ne 'Replenishment' -or $final.arguments.no_expiry -ne $true -or [double]$final.arguments.quantity -ne 6 -or $singleConfirm.ack -notmatch '无效期，日期留空') { throw '单笔无效期确认未保留原补货或日期留空口径' }
+
+    $script:testCalls.Clear()
+    $null = Invoke-TestMessage 'draft-combined-expiry' '昨天补货效期追问单笔测试'
+    $current = Read-PendingConfirmation
+    $why = Invoke-TestMessage 'ask-active-missing-expiry' '缺少什么关键信息'
+    $quotedWhy = Invoke-TestMessage 'quote-active-missing-expiry' '你刚刚发我“这项还缺关键信息，暂时不能执行。”'
+    if ($why.ack -notmatch $current.change_id -or $why.ack -notmatch 'kw1104.*数量 6.*¥330' -or
+        $quotedWhy.ack -notmatch 'kw1104' -or $script:testCalls.Count) { throw '追问不应串到别的货号或触发写入' }
+    $wrong = Invoke-TestMessage 'combined-wrong-id' '确认 87654321，没有过期日期'
+    if ($wrong.ack -notmatch '避免执行错账' -or $script:testCalls.Count) { throw '带错误编号的混合确认不得执行' }
+    $wrongSku = Invoke-TestMessage 'combined-wrong-sku' '确认，KW9999没有过期日期'
+    if ($wrongSku.ack -notmatch 'kw1104' -or $script:testCalls.Count) { throw '其他 SKU 的无效期串入了当前待确认项' }
+    $combined = Invoke-TestMessage 'confirm-and-none-expiry' '确认，没有过期日期'
+    if ($script:testCalls.Count -ne 1 -or -not $script:testCalls[0].arguments.no_expiry -or
+        [double]$script:testCalls[0].arguments.payment_amount -ne 330 -or $combined.ack -notmatch '无效期，日期留空' -or (Read-PendingConfirmation)) { throw '同一句补充无效期并确认未正确执行一次' }
+
+    $script:testCalls.Clear()
+    $null = Invoke-TestMessage 'draft-deferred-expiry' '昨天补货效期追问单笔测试'
+    $negative = Invoke-TestMessage 'deferred-expiry-do-not-book' '确认，先留空，不要记账'
+    if ($negative.ack -notmatch '有到期日吗' -or $script:testCalls.Count) { throw '先留空但明确不记账时不得执行' }
+    $deferred = Invoke-TestMessage 'defer-expiry-before-confirm' '暂时不知道到期日期，先留空'
+    if ($deferred.ack -notmatch '效期待补' -or $script:testCalls.Count -or (Read-PendingConfirmation).needs_information) { throw '效期待补没有进入可确认状态' }
+    $deferredConfirm = Invoke-TestMessage 'confirm-deferred-expiry' '确认，效期先留空'
+    if ($script:testCalls.Count -ne 1 -or -not $script:testCalls[0].arguments.expiry_pending -or
+        $script:testCalls[0].arguments.no_expiry -or $deferredConfirm.ack -notmatch '效期待补') { throw '效期待补没有作为独立状态执行' }
+
+    $script:testCalls.Clear()
+    $null = Invoke-TestMessage 'draft-legacy-expiry' '昨天补货效期追问单笔测试'
+    $old = Read-PendingConfirmation
+    $oldId = $old.change_id
+    $old.needs_information = $false
+    $old.awaiting_replenishment_expiry = $false
+    $old.effective_message = "确认，没有过期日期；原待确认请求：$($old.original_message)"
+    $old.operations[0] | Add-Member NoteProperty result ([pscustomobject]@{goods_code='kw1104'}) -Force
+    Write-PendingConfirmation $old
+    $legacy = Invoke-TestMessage 'legacy-explicit-confirmation' "确认 $oldId"
+    if ($script:testCalls.Count -ne 1 -or -not $script:testCalls[0].arguments.no_expiry -or $legacy.ack -notmatch '无效期' -or
+        [double]$script:testCalls[0].arguments.quantity -ne 6 -or (Read-PendingConfirmation)) { throw '旧编号确认没有根据原补答恢复无效期' }
 
     $codexQuestion = Invoke-TestMessage 'codex-question' '你现在用什么方式理解我的话？'
     if (-not $codexQuestion.ok -or $codexQuestion.ack -notmatch '本机 Codex 正常回答') { throw 'Codex 普通对话回退失败' }

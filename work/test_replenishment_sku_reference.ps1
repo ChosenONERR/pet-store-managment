@@ -4,7 +4,7 @@ $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'agent/record_finance_event.ps1'),[ref]$null,[ref]$parseErrors)
 if (@($parseErrors).Count) { throw 'Finance source failed to parse' }
 # Load only real pure helpers; never execute the live entry point or a CLI.
-$names = @('Get-CellValue','Convert-ToNumber','Convert-ToNullableNumber','Assert-Positive','Assert-NonNegative','New-ValueCell','New-UnitCostCell','Copy-CellRow','Set-WorkingRow','Convert-BatchDate','Get-BatchArgument','Get-SkuCodeCandidates','Resolve-UniqueSkuReference','Get-FirstEmptyRow','Get-StableEventKey','Convert-ToExcelSerial','Convert-ToDateValue','Add-ShelfLife','Resolve-ReplenishmentExpiry','Test-NullableNumberEqual','Invoke-BatchSkuMaintenance')
+$names = @('Get-CellValue','Convert-ToNumber','Convert-ToNullableNumber','Assert-Positive','Assert-NonNegative','New-ValueCell','New-UnitCostCell','Copy-CellRow','Set-WorkingRow','Convert-BatchDate','Get-BatchArgument','Get-SkuCodeCandidates','Resolve-UniqueSkuReference','Get-FirstEmptyRow','Get-StableEventKey','Convert-ToExcelSerial','Convert-ToDateValue','Add-ShelfLife','Resolve-ReplenishmentExpiry','Add-ReplenishmentExpiryNote','Test-NullableNumberEqual','Invoke-BatchSkuMaintenance')
 foreach ($name in $names) {
     $node = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true))
     if ($node.Count -ne 1) { throw "Missing helper: $name" }
@@ -101,9 +101,22 @@ $undated = New-Op 'Replenishment' 'sku_ref:3:new-box' 3
 $undated.arguments | Add-Member NoteProperty no_expiry $true
 $null = Invoke-BatchSkuMaintenance @($undated)
 if ((Get-CellValue $script:replenishmentMock[0] 18) -or (Get-CellValue $script:skuMock[1] 15) -ne $priorExpiry) { throw 'Explicit no expiry was not left blank or cleared old SKU expiry' }
+$explicitNoneNote = -join [char[]]@(0x672C,0x6279,0x65E0,0x5230,0x671F,0x65E5)
+if ((Get-CellValue $script:replenishmentMock[0] 13) -ne $explicitNoneNote) { throw 'Confirmed no date not persisted' }
+Reset-Mocks
+$script:skuMock[1][15] = New-ValueCell $priorExpiry
+$deferred = New-Op 'Replenishment' 'sku_ref:3:new-box' 3
+$deferred.arguments | Add-Member NoteProperty expiry_pending $true
+$null = Invoke-BatchSkuMaintenance @($deferred)
+$deferredNote = -join [char[]]@(0x672C,0x6279,0x6548,0x671F,0x5F85,0x8865)
+if ((Get-CellValue $script:replenishmentMock[0] 18) -or (Get-CellValue $script:replenishmentMock[0] 13) -ne $deferredNote -or
+    (Get-CellValue $script:skuMock[1] 15) -ne $priorExpiry) { throw 'Deferred expiry not stored distinctly or removed prior SKU expiry' }
+Reset-Mocks
+$deferred.arguments | Add-Member NoteProperty no_expiry $true
+Assert-Rejected @($deferred) (-join [char[]]@(0x4E0D,0x80FD,0x540C,0x65F6))
 Reset-Mocks
 $dated.arguments | Add-Member NoteProperty no_expiry $true
 Assert-Rejected @($dated) '.+'
 $leap = Resolve-ReplenishmentExpiry $null ([datetime]'2026-08-31') 6 ([string][char]0x6708) $false
 if ($leap.ToString('yyyy-MM-dd') -ne '2027-02-28') { throw 'Shelf life date did not respect calendar months' }
-[pscustomobject]@{ok=$true;cases=13;external_writes=0}|ConvertTo-Json -Compress
+[pscustomobject]@{ok=$true;cases=16;external_writes=0}|ConvertTo-Json -Compress

@@ -697,6 +697,11 @@ function Convert-ReplenishmentReplyDate([string]$Text) {
     return $null
 }
 
+function Test-ReplenishmentExpiryDeferral([string]$Text) {
+    if ($Text -match '[？?]|(?:不要|不能|别|不可|不该|能不能|可不可以)先(?:留空|空着|不填|不写)|(?:别|不要|不用|先不|暂不)(?:登记|记账|入库|补货)') { return $false }
+    return [bool]($Text -match '先(?:留空|空着|不填|不写)|(?:日期|效期|保质期)?(?:以后|稍后|之后|回头)再?补(?:录|填)?|(?:暂时|目前|还)(?:不知道|不清楚|没查到).{0,16}先(?:登记|记账|记上|入库)')
+}
+
 function Set-ReplenishmentExpirySourceFacts($Actions, [string]$SourceText, $Event) {
     # Do not let inferred shelf life or a date copied from an old batch
     # count as the owner's answer. This runs on first interpretation only;
@@ -710,11 +715,22 @@ function Set-ReplenishmentExpirySourceFacts($Actions, [string]$SourceText, $Even
     })
     $expiryTerms = '效期|有效期|保质期|(?:到期|过期)日期?'
     $explicitNone = "无(?:$expiryTerms)|没(?:有)?(?:$expiryTerms)"
-    $hasExplicitNone = $SourceText -match "(?:$explicitNone)(?![期的信标照])" -and
-        $SourceText -notmatch "(?:是否|不确定|暂时|还|尚)(?:有|是|也|没查到|[\s:：]){0,6}(?:$explicitNone)"
+    $wholeBatch = $SourceText -match "(?:这几批|这几项|这批货|全部补货|所有补货|[一二两三四五六七八九十\d]+(?:项|笔|种)(?:补货|商品)?)(?:都|均|一律)\s*(?:$explicitNone)"
     foreach ($purchase in $purchases) {
         $facts = $purchase.arguments
         if (-not $facts) { continue }
+        # A no-date statement for one SKU is not evidence for the other SKUs.
+        $expiryText = $SourceText
+        if ($purchases.Count -gt 1 -and -not $wholeBatch) {
+            $sku = [string](Get-CodexActionValue $facts 'goods_code')
+            $skuPattern = '(?i)(?<![a-z0-9])' + [regex]::Escape($sku) + '(?![0-9])'
+            $expiryText = (@($SourceText -split '[；;\r\n]+' | Where-Object {
+                $sku -and $_ -match $skuPattern -and @([regex]::Matches($_,'(?i)(?<![a-z0-9])(?:kw|csx)\s*\d+') | ForEach-Object Value | Select-Object -Unique).Count -eq 1
+            }) -join ' ')
+        }
+        $hasExplicitNone = $expiryText -match "(?:$explicitNone)(?![期的信标照])" -and
+            $expiryText -notmatch "(?:是否|不确定|不知道|暂时|目前|还|尚)[^，,。；;]{0,8}(?:$explicitNone)|[？?]"
+        $hasExplicitDeferral = $expiryText -match $expiryTerms -and (Test-ReplenishmentExpiryDeferral $expiryText)
         if (-not (Get-CodexActionValue $facts 'date')) {
             $purchaseText = $SourceText
             if ($SourceText -match '到期|过期|有效期|效期|保质|生产(?:日|时间)|\bEXP\b|\bMFG\b') {
@@ -726,9 +742,9 @@ function Set-ReplenishmentExpirySourceFacts($Actions, [string]$SourceText, $Even
             $purchaseDate = (Resolve-MessageDate $purchaseText ([string]$Event.create_time)).ToString('yyyy-MM-dd')
             $facts | Add-Member -NotePropertyName date -NotePropertyValue $purchaseDate -Force
         }
-        if ((Get-CodexActionValue $facts 'no_expiry') -eq $true -and -not $hasExplicitNone) {
-            $facts.no_expiry = $null
-        }
+        # Capture clearly stated facts even when the model kept them only in its note.
+        $facts | Add-Member -NotePropertyName no_expiry -NotePropertyValue $(if($hasExplicitNone){$true}else{$null}) -Force
+        $facts | Add-Member -NotePropertyName expiry_pending -NotePropertyValue $(if($hasExplicitDeferral){$true}else{$null}) -Force
         foreach ($key in @('expiry_date','production_date')) {
             $given = Get-CodexActionValue $facts $key
             if ($null -eq $given) { continue }
@@ -754,6 +770,7 @@ function Get-ReplenishmentExpiryQuestion($Operations) {
         $life = Get-CodexActionValue $facts 'shelf_life_value'
         $unit = [string](Get-CodexActionValue $facts 'shelf_life_unit')
         $noExpiry = (Get-CodexActionValue $facts 'no_expiry') -eq $true
+        $expiryPending = (Get-CodexActionValue $facts 'expiry_pending') -eq $true
         $hasBatchDetails = ($null -ne $production -or $null -ne $life)
         $hasValidPair = $false
         if ($hasBatchDetails -and (Convert-ReplenishmentReplyDate ([string]$production))) {
@@ -763,8 +780,8 @@ function Get-ReplenishmentExpiryQuestion($Operations) {
                     $unit -match '^(?:天|日|个?月|年)$' -and ($unit -match '天|日' -or $number -eq [math]::Floor($number))
             }
         }
-        if ($noExpiry -and -not $direct -and -not $hasBatchDetails) { continue }
-        if (-not $noExpiry -and ($null -eq $direct -or (Convert-ReplenishmentReplyDate ([string]$direct))) -and
+        if (($noExpiry -xor $expiryPending) -and -not $direct -and -not $hasBatchDetails) { continue }
+        if (-not $noExpiry -and -not $expiryPending -and ($null -eq $direct -or (Convert-ReplenishmentReplyDate ([string]$direct))) -and
             (-not $hasBatchDetails -or $hasValidPair) -and ($direct -or $hasValidPair)) { continue }
         $code = [string](Get-CodexActionValue $facts 'goods_code')
         $label = if ($code -match '^sku_ref:(\d+):') { "SKU主表第$($Matches[1])行" } elseif ($code) { $code } else { '该商品' }
@@ -772,7 +789,7 @@ function Get-ReplenishmentExpiryQuestion($Operations) {
         $amount = Get-CodexActionValue $facts 'purchase_amount'
         $reply = @(
             "补货第$($i+1)项｜$label｜数量 $quantity｜采购 ¥$amount"
-            '这批有到期日吗？有，请回复完整到期日（如 2027-03-18），或一起回复生产日期和保质期；确实没有，请回复「无效期」。'
+            '这批有到期日吗？可回复完整到期日，或生产日期＋保质期。确实没有就说「没有到期日」；暂时不知道也可以说「先留空」，补货先记、效期以后补。'
             '原补货已保留，补齐后再给你确认，尚未记账。'
         ) -join [Environment]::NewLine
         return [pscustomobject]@{index=$i;goods_code=$code;production_date=(Convert-ReplenishmentReplyDate ([string]$production));reply=$reply}
@@ -790,7 +807,12 @@ function Resolve-ReplenishmentExpiryAnswer([string]$Text, $Question) {
     }
     $answer = ($answer -replace '^(?:本批|这批|这款|确实)\s*','').Trim()
     if ($answer -match '^(?:无|没有|无效期|无有效期|无保质期|无(?:到期|过期)日(?:期)?|没有(?:保质期|有效期|效期|(?:到期|过期)日(?:期)?))$') {
-        return [pscustomobject]@{ no_expiry=$true; expiry_date=$null; production_date=$null; shelf_life_value=$null; shelf_life_unit=$null }
+        return [pscustomobject]@{ no_expiry=$true; expiry_pending=$false; expiry_date=$null; production_date=$null; shelf_life_value=$null; shelf_life_unit=$null }
+    }
+    if ((Test-ReplenishmentExpiryDeferral $answer) -and
+        $answer -notmatch '\d|采购|成本|金额|付款|仓|(?:kw|csx)\s*\d+' -and
+        $answer -match '^(?:先(?:留空|空着|不填|不写)|(?:(?:到期|过期)日(?:期)?|效期|有效期|日期|保质期)|(?:暂时|目前|现在|还)?(?:不知道|不清楚|没查到|没看到)|回头|以后|稍后|之后)') {
+        return [pscustomobject]@{ no_expiry=$false; expiry_pending=$true; expiry_date=$null; production_date=$null; shelf_life_value=$null; shelf_life_unit=$null }
     }
     if ($answer -match '^(?:有|有日期|有到期日|有到期日期|有保质期|有有效期|有的|(?:有[，,\s]+)?(?:暂时|目前)?(?:不知道|没查到|没看到)(?:日期|到期日(?:期)?)?|还没到货)$') {
         return [pscustomobject]@{waiting=$true}
@@ -799,18 +821,18 @@ function Resolve-ReplenishmentExpiryAnswer([string]$Text, $Question) {
     if ($answer -match "^(?:有(?:的|啊)?[，,、\s]*)?(?:(?:到期(?:日(?:期)?)?|日期|有效期|效期)\s*[是为:：]?\s*|是\s*)?($datePattern)\s*(?:到期)?$") {
         $date = Convert-ReplenishmentReplyDate $Matches[1]
         if (-not $date) { return [pscustomobject]@{waiting=$true} }
-        return [pscustomobject]@{no_expiry=$false;expiry_date=$date.ToString('yyyy-MM-dd');production_date=$null;shelf_life_value=$null;shelf_life_unit=$null}
+        return [pscustomobject]@{no_expiry=$false;expiry_pending=$false;expiry_date=$date.ToString('yyyy-MM-dd');production_date=$null;shelf_life_value=$null;shelf_life_unit=$null}
     }
     if ($answer -match "^(?:生产日期|生产日|生产)\s*[是为:：]?\s*($datePattern)[\s，,；;、]+保质期\s*[是为:：]?\s*(\d+(?:\.\d+)?)\s*(天|日|个月|月|年)$") {
         $prodText = $Matches[1]; $life = [double]::Parse($Matches[2],[Globalization.CultureInfo]::InvariantCulture); $unit = $Matches[3]
         $production = Convert-ReplenishmentReplyDate $prodText
         if (-not $production -or $life -le 0 -or [double]::IsInfinity($life) -or ($unit -match '月|年' -and $life -ne [math]::Floor($life))) { return [pscustomobject]@{waiting=$true} }
-        return [pscustomobject]@{no_expiry=$false;expiry_date=$null;production_date=$production.ToString('yyyy-MM-dd');shelf_life_value=$life;shelf_life_unit=$unit}
+        return [pscustomobject]@{no_expiry=$false;expiry_pending=$false;expiry_date=$null;production_date=$production.ToString('yyyy-MM-dd');shelf_life_value=$life;shelf_life_unit=$unit}
     }
     if ($Question.production_date -and $answer -match '^(?:保质期\s*[是为:：]?\s*)?(\d+(?:\.\d+)?)\s*(天|日|个月|月|年)$') {
         $life = [double]::Parse($Matches[1],[Globalization.CultureInfo]::InvariantCulture); $unit = $Matches[2]
         if ($life -le 0 -or [double]::IsInfinity($life) -or ($unit -match '月|年' -and $life -ne [math]::Floor($life))) { return [pscustomobject]@{waiting=$true} }
-        return [pscustomobject]@{no_expiry=$false;expiry_date=$null;production_date=$Question.production_date.ToString('yyyy-MM-dd');shelf_life_value=$life;shelf_life_unit=$unit}
+        return [pscustomobject]@{no_expiry=$false;expiry_pending=$false;expiry_date=$null;production_date=$Question.production_date.ToString('yyyy-MM-dd');shelf_life_value=$life;shelf_life_unit=$unit}
     }
     return $null
 }
@@ -894,6 +916,7 @@ function Invoke-CodexAction($CodexAction, $Event, [int]$Index, [string]$Mode) {
     if ([bool](Get-CodexActionValue $arguments 'retire_existing_new_code')) { $eventArguments += '--retire-existing-new-code' }
     if ([bool](Get-CodexActionValue $arguments 'clear_expiry')) { $eventArguments += '--clear-expiry' }
     if ($actionName -eq 'Replenishment' -and (Get-CodexActionValue $arguments 'no_expiry') -eq $true) { $eventArguments += '--no-expiry' }
+    if ($actionName -eq 'Replenishment' -and (Get-CodexActionValue $arguments 'expiry_pending') -eq $true) { $eventArguments += '--expiry-pending' }
 
     $dateActions = @('AddIntervention','OfflineSale','AddOrderGift','Replenishment','CashExpense','OperatingExpense','OwnerWithdrawal','OwnerLabor','MarketRent','BeginningCash','ActualReceipt','AssetAmortization')
     if ($actionName -in $dateActions -and $null -eq (Get-CodexActionValue $arguments 'date')) {
@@ -1008,6 +1031,7 @@ function Format-CodexExecutionReply($Operations) {
                 $lines.Add("补货记录第$($details.row)行：$($details.goods_code)｜$($details.package_quantity) 个采购包装")
                 if ($details.expiry_date) { $lines.Add("本批到期日：$($details.expiry_date)") }
                 elseif ((Get-CodexActionValue $args 'no_expiry') -eq $true) { $lines.Add('本批无效期，日期留空。') }
+                elseif ((Get-CodexActionValue $args 'expiry_pending') -eq $true) { $lines.Add('补货已登记；本批效期待补，日期暂留空。') }
                 $afterCostText = if ($null -eq $details.after_average_cost -or [string]$details.after_average_cost -eq '') { '待核对' } else { "¥$([math]::Round([double]$details.after_average_cost,4))" }
                 $lines.Add("SKU成本主表当前移动平均成本：$afterCostText；未重算历史订单或经营简账。")
                 if ($details.sku_status -eq 'created_pending_profile') { $lines.Add('已建立待平台同步的SKU档案。') }
@@ -1487,6 +1511,7 @@ function Format-ConfirmationPreview([string]$ChangeId, $Operations, [string]$Fal
                 if ($details.production_date) { $lines.Add("批次：生产 $($details.production_date)｜到期 $($details.expiry_date)") }
                 elseif ($details.expiry_date) { $lines.Add("本批到期日：$($details.expiry_date)") }
                 elseif ((Get-CodexActionValue $args 'no_expiry') -eq $true) { $lines.Add('店主已确认本批无效期，日期留空。') }
+                elseif ((Get-CodexActionValue $args 'expiry_pending') -eq $true) { $lines.Add('本批效期待补，日期暂留空；已有批次效期不变。') }
                 $afterCostText = if ($null -eq $details.after_average_cost -or [string]$details.after_average_cost -eq '') { '仍待核对' } else { "¥$([math]::Round([double]$details.after_average_cost,4))" }
                 $lines.Add("SKU当前移动平均成本：$afterCostText；不会重算历史订单、收入、利润或经营简账。")
                 if ($details.sku_status -eq 'will_create_pending_profile') { $lines.Add('SKU主表尚无该货号；确认后会先建立待平台同步档案。') }
@@ -1858,17 +1883,88 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
         return [pscustomobject]@{handled=$true;result=$true}
     }
 
-    if (Test-ConfirmationText $MessageText) {
+    $isConfirmation = Test-ConfirmationText $MessageText
+    $requestedChangeId = if ($isConfirmation) { Get-RequestedConfirmationId $MessageText } else { '' }
+    $combinedExpiryAnswer = ''
+    if ($pending -and $MessageText -match '^\s*确认(?:执行)?(?:\s+([a-fA-F0-9]{8}))?\s*[，,；;：:]\s*(\S.*?)\s*$') {
+        $requestedChangeId = ([string]$Matches[1]).ToUpperInvariant()
+        $combinedExpiryAnswer = [string]$Matches[2]
+    }
+    if ($pending -and $requestedChangeId -and $requestedChangeId -ne ([string]$pending.change_id).ToUpperInvariant()) {
+        $null = Send-Acknowledgement $AuthorizedOpenId "你指定的是待确认项 $requestedChangeId，但当前待确认项是 $($pending.change_id)。为避免执行错账，本次没有修改表格；先核对当前项。" ([string]$Event.message_id) 'confirm-mismatch'
+        return [pscustomobject]@{handled=$true;result=$true}
+    }
+
+    $expiryQuestion = if ($pending) { Get-ReplenishmentExpiryQuestion @($pending.operations) } else { $null }
+    if ($pending -and ($MessageText -match '^\s*(?:那|请问|这笔|这项|这个|当前)?\s*(?:(?:还)?(?:缺少|缺|差)(?:的)?(?:是)?(?:什么|啥)(?:关键信息|信息|内容)?|(?:还)?(?:要|需要|得)补(?:充)?(?:什么|啥)|(?:为什么|为啥|怎么)(?:还是|还|又)?(?:不能|没法)(?:确认|执行))[？?。！!\s]*$' -or
+        $MessageText -match '^\s*你刚(?:刚|才).{0,16}这项还缺关键信息')) {
+        $summary = Get-PendingRequestSummary $pending
+        $status = if ($expiryQuestion) { $expiryQuestion.reply } elseif ($pending.needs_information) { [string]$pending.preview } else { "资料已齐，尚未记账。可以回复「确认 $($pending.change_id)」。" }
+        $null = Send-Acknowledgement $AuthorizedOpenId "当前待确认 $($pending.change_id)｜$summary`n$status" ([string]$Event.message_id) 'clarify'
+        return [pscustomobject]@{handled=$true;result=$true}
+    }
+
+    if ($pending -and $expiryQuestion) {
+        $operations = @($pending.operations)
+        $singlePurchase = $operations.Count -eq 1 -and $operations[0].action -eq 'Replenishment'
+        $legacyAnswer = ''
+        if ($isConfirmation -and $singlePurchase -and -not $pending.needs_information -and $operations[0].result -and
+            $pending.effective_message -ne $pending.original_message -and
+            [string]$pending.effective_message -match '^\s*确认(?:执行)?[，,]\s*([^；;]+)[；;]\s*原待确认请求[：:]') {
+            # The old preview may contain the owner's explicit follow-up but
+            # lack the structured flag. Recover only on a new confirmation.
+            $legacyText = [string]$Matches[1]
+            $legacyFacts = Resolve-ReplenishmentExpiryAnswer $legacyText $expiryQuestion
+            if ($legacyFacts.no_expiry) { $legacyAnswer = $legacyText }
+        }
+        $answerText = if ($combinedExpiryAnswer) { $combinedExpiryAnswer } elseif ($legacyAnswer) { $legacyAnswer } elseif (-not $isConfirmation) { $MessageText }
+        $expiryAnswer = if ($answerText) { Resolve-ReplenishmentExpiryAnswer $answerText $expiryQuestion }
+        if ($expiryAnswer -and -not $expiryAnswer.waiting) {
+            $plan = $pending | ConvertTo-Json -Depth 40 | ConvertFrom-Json
+            $target = $plan.operations[[int]$expiryQuestion.index].arguments
+            foreach ($property in $expiryAnswer.PSObject.Properties) {
+                $target | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value -Force
+            }
+            $amendEvent = $Event | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+            $amendEvent.content = [string]$plan.effective_message
+            $amendEvent.create_time = [string]$plan.original_create_time
+            $structured = [pscustomobject]@{actions=@($plan.operations);needs_information=$false;reply=''}
+            $refreshed = New-ConfirmationDraftFromCodexResult $amendEvent ([string]$plan.effective_message) $structured ([string]$plan.change_id)
+            $refreshed.original_message = [string]$plan.original_message
+            $refreshed.created_at = [string]$plan.created_at
+            $refreshed.expires_at = [string]$plan.expires_at
+            Write-PendingConfirmation $refreshed
+            if ($singlePurchase -and ($combinedExpiryAnswer -or $legacyAnswer) -and -not $refreshed.needs_information) {
+                $pending = $refreshed
+                $isConfirmation = $true
+                $expiryQuestion = $null
+            } else {
+                $null = Send-Acknowledgement $AuthorizedOpenId ([string]$refreshed.preview) ([string]$Event.message_id) 'amend'
+                return [pscustomobject]@{handled=$true;result=$true}
+            }
+        } elseif ($expiryAnswer.waiting -or $combinedExpiryAnswer) {
+            $null = Send-Acknowledgement $AuthorizedOpenId $expiryQuestion.reply ([string]$Event.message_id) 'clarify'
+            return [pscustomobject]@{handled=$true;result=$true}
+        }
+    } elseif ($pending -and $combinedExpiryAnswer -and @($pending.operations).Count -eq 1 -and $pending.operations[0].action -eq 'Replenishment') {
+        $facts = $pending.operations[0].arguments
+        $context = [pscustomobject]@{goods_code=(Get-CodexActionValue $facts 'goods_code');production_date=$null}
+        $answer = Resolve-ReplenishmentExpiryAnswer $combinedExpiryAnswer $context
+        if (($answer.no_expiry -and (Get-CodexActionValue $facts 'no_expiry') -eq $true) -or
+            ($answer.expiry_pending -and (Get-CodexActionValue $facts 'expiry_pending') -eq $true) -or
+            ($answer.expiry_date -and $answer.expiry_date -eq (Get-CodexActionValue $facts 'expiry_date'))) {
+            $isConfirmation = $true
+        } else {
+            $null = Send-Acknowledgement $AuthorizedOpenId "当前是 $($context.goods_code) 的原预览 $($pending.change_id)。补充内容未能与这笔预览匹配，本次没有写账。请核对下面这笔后再确认。`n$($pending.preview)" ([string]$Event.message_id) 'clarify'
+            return [pscustomobject]@{handled=$true;result=$true}
+        }
+    }
+
+    if ($isConfirmation) {
         if (-not $pending) {
             $null = Send-Acknowledgement $AuthorizedOpenId '当前没有待确认的经营数据变更。' ([string]$Event.message_id) 'confirm'
             return [pscustomobject]@{handled=$true;result=$true}
         }
-        $requestedChangeId = Get-RequestedConfirmationId $MessageText
-        if ($requestedChangeId -and $requestedChangeId -ne ([string]$pending.change_id).ToUpperInvariant()) {
-            $null = Send-Acknowledgement $AuthorizedOpenId "你指定的是待确认项 $requestedChangeId，但当前待确认项是 $($pending.change_id)。为避免执行错账，本次没有修改表格；请回复“确认 $($pending.change_id)”执行当前项。" ([string]$Event.message_id) 'confirm-mismatch'
-            return [pscustomobject]@{handled=$true;result=$true}
-        }
-        $expiryQuestion = Get-ReplenishmentExpiryQuestion @($pending.operations)
         if ($expiryQuestion) {
             $pending.needs_information = $true
             $pending.preview = $expiryQuestion.reply
@@ -1878,7 +1974,7 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
             return [pscustomobject]@{handled=$true;result=$true}
         }
         if ($pending.needs_information) {
-            $null = Send-Acknowledgement $AuthorizedOpenId "这项还缺关键信息，暂时不能执行。`n请直接补充缺少的内容，我会重新给你确认。" ([string]$Event.message_id) 'confirm'
+            $null = Send-Acknowledgement $AuthorizedOpenId "当前待确认 $($pending.change_id)｜$(Get-PendingRequestSummary $pending)`n$($pending.preview)`n本次未写账。" ([string]$Event.message_id) 'confirm'
             return [pscustomobject]@{handled=$true;result=$true}
         }
 
@@ -1933,34 +2029,7 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
         }
     }
 
-    if ($pending -and $pending.awaiting_replenishment_expiry) {
-        $expiryQuestion = Get-ReplenishmentExpiryQuestion @($pending.operations)
-        $expiryAnswer = if ($expiryQuestion) { Resolve-ReplenishmentExpiryAnswer $MessageText $expiryQuestion } else { $null }
-        if ($expiryAnswer) {
-            if ($expiryAnswer.waiting) {
-                $null = Send-Acknowledgement $AuthorizedOpenId $expiryQuestion.reply ([string]$Event.message_id) 'clarify'
-                return [pscustomobject]@{handled=$true;result=$true}
-            }
-            # Edit only the expiry fields on a copy of the expressly captured
-            # request. Do not ask the model to reconstruct quantity or payment.
-            $plan = $pending | ConvertTo-Json -Depth 40 | ConvertFrom-Json
-            $target = $plan.operations[[int]$expiryQuestion.index].arguments
-            foreach ($property in $expiryAnswer.PSObject.Properties) {
-                $target | Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value -Force
-            }
-            $amendEvent = $Event | ConvertTo-Json -Depth 20 | ConvertFrom-Json
-            $amendEvent.content = [string]$plan.effective_message
-            $amendEvent.create_time = [string]$plan.original_create_time
-            $structured = [pscustomobject]@{actions=@($plan.operations);needs_information=$false;reply=''}
-            $refreshed = New-ConfirmationDraftFromCodexResult $amendEvent ([string]$plan.effective_message) $structured ([string]$plan.change_id)
-            $refreshed.original_message = [string]$plan.original_message
-            $refreshed.created_at = [string]$plan.created_at
-            $refreshed.expires_at = [string]$plan.expires_at
-            Write-PendingConfirmation $refreshed
-            $null = Send-Acknowledgement $AuthorizedOpenId ([string]$refreshed.preview) ([string]$Event.message_id) 'amend'
-            return [pscustomobject]@{handled=$true;result=$true}
-        }
-    } elseif ($pending -and (Test-PendingAmendment $MessageText $pending)) {
+    if ($pending -and -not $expiryQuestion -and (Test-PendingAmendment $MessageText $pending)) {
         $effectiveMessage = "$MessageText；原待确认请求：$($pending.effective_message)"
         $amendEvent = $Event | ConvertTo-Json -Depth 20 | ConvertFrom-Json
         $amendEvent.content = $effectiveMessage
