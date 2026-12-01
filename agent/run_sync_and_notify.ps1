@@ -44,6 +44,7 @@ $promotionCaptureScript = Join-Path $projectRoot 'agent\sync_promotion_expense.p
 $promotionAutomationStartDate = [datetime]'2026-09-23'
 . (Join-Path $PSScriptRoot 'intervention_record.ps1')
 . (Join-Path $PSScriptRoot 'refund_notice_followup.ps1')
+. (Join-Path $PSScriptRoot 'promotion_recovery.ps1')
 
 $syncMutex = [Threading.Mutex]::new($false, 'Local\PetstarSyncAndNotify')
 if (-not $syncMutex.WaitOne(0)) {
@@ -145,29 +146,57 @@ function Invoke-FinanceIntegrityAudit([string[]]$MonthKeys = @()) {
 
 function Get-PromotionCaptureState {
     if ($Mode -ne 'night' -or $Date.Date -lt $promotionAutomationStartDate.Date) { return $null }
-    $path = Join-Path $stateRoot "promotion_expense\$dateText.json"
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf) -and
-        $Date.Date -eq [datetime]::Today.AddDays(-1)) {
-        if (-not (Test-Path -LiteralPath $promotionCaptureScript -PathType Leaf)) {
-            throw "缺少推广费补抓脚本：$promotionCaptureScript"
-        }
-        $powershellExe = Get-PetstarWindowsPowerShell
-        $global:LASTEXITCODE = 0
-        $recoveryOutput = @(& $powershellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $promotionCaptureScript -Date $dateText -ProjectRoot $projectRoot 2>&1 | ForEach-Object { [string]$_ })
-        if ($LASTEXITCODE -ne 0) {
-            $recoveryDetail = (($recoveryOutput | Where-Object { $_ -and $_.Trim() }) -join ' ').Trim()
-            throw "当天推广费凌晨补抓尚未完成：$dateText；$recoveryDetail；订单和本月账目继续核对，净利润暂不作为最终值，系统稍后自动重试"
+    $root = Join-Path $stateRoot 'promotion_expense'
+    $path = Join-Path $root "$dateText.json"
+    $state = Read-PromotionState $path $dateText
+    if ($state.ok -and $null -ne $state.amount) { return $state }
+    if (-not $DryRun -and -not $SkipSync -and $Date.Date -eq [datetime]::Today.AddDays(-1)) {
+        $candidate = Get-PromotionRecoveryWork $root ([datetime]::Now) | Where-Object { $_.date -eq $dateText -and $_.action -eq 'capture' }
+        if ($candidate) {
+            $state = Invoke-PromotionCaptureForDay $dateText $root
+            if ($state.ok -and $null -ne $state.amount) { return $state }
         }
     }
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-        throw "当天推广费自动读取尚未完成：$dateText；订单和本月账目继续核对，净利润暂不作为最终值，系统稍后自动重试"
+    $pending = Read-PromotionState (Join-Path $root "pending-$dateText.json") $dateText
+    $reason = switch ([string]$pending.status) {
+        'missing_history' { '未查到该日推广流水，不能确认金额' }
+        'awaiting_settlement' { '找到该日推广流水，但尚未结算' }
+        'capture_failed' { '推广后台读取失败' }
+        default { '尚无已核实的读取结果' }
     }
-    try { $state = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json }
-    catch { throw "当天推广费状态文件无法读取：$dateText；订单和本月账目继续核对，净利润暂不作为最终值" }
-    if (-not $state.ok -or [string]$state.date -ne $dateText -or $null -eq $state.amount) {
-        throw "当天推广费状态未通过校验：$dateText；订单和本月账目继续核对，净利润暂不作为最终值"
+    throw "$dateText $reason"
+}
+
+function Invoke-PromotionCaptureForDay([string]$Day, [string]$Root) {
+    $powershellExe = Get-PetstarWindowsPowerShell
+    $null = & $powershellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $promotionCaptureScript -Date $Day -ProjectRoot $projectRoot 2>&1
+    return Read-PromotionState (Join-Path $Root "$Day.json") $Day
+}
+
+function Invoke-PromotionFollowup {
+    $root = Join-Path $stateRoot 'promotion_expense'
+    $work = Get-PromotionRecoveryWork $root ([datetime]::Now) |
+        Sort-Object @{Expression={if($_.action -eq 'notify'){0}else{1}}},retry_after,date | Select-Object -First 1
+    if (-not $work) { return $null }
+    $day = [string]$work.date
+    $pendingPath = Join-Path $root "pending-$day.json"
+    if ($work.action -eq 'capture' -and -not (Read-PromotionState $pendingPath $day)) {
+        # Remember the follow-up before writing so a send failure after capture
+        # is retried even when the original scheduled capture never ran.
+        Write-PromotionState $pendingPath @{ok=$false;date=$day;status='capture_started';failed_at=[datetime]::Now.ToString('s')}
     }
-    return $state
+    $capture = if ($work.action -eq 'capture') { Invoke-PromotionCaptureForDay $day $root } else { Read-PromotionState (Join-Path $root "$day.json") $day }
+    if (-not $capture.ok -or $null -eq $capture.amount) { return [pscustomobject]@{date=$day;status='pending'} }
+    $profit = Get-DailyNetProfit ([datetime]$day)
+    if ([math]::Abs([double]$profit.promotion_expense - [double]$capture.amount) -gt 0.01) {
+        throw "推广费补抓后未通过账表金额校验：$day"
+    }
+    if ([double]$capture.amount -eq 0) { return [pscustomobject]@{date=$day;status='no_spend'} }
+    $text = "📊 $day 推广费已核实：$(Format-Money $capture.amount)。`n" + (Format-CrossDayCorrection $day $profit)
+    $sent = Send-FeishuMessage $text $null "petstar-promotion-correction-$day"
+    if (-not $sent.sent) { throw "推广费更正未发送：$day" }
+    Write-PromotionState (Join-Path $root "reported-$day.json") @{ok=$true;date=$day;reported_at=[datetime]::Now.ToString('s')}
+    return [pscustomobject]@{date=$day;status='corrected'}
 }
 
 function Get-TextFingerprint([string]$Value) {
@@ -677,7 +706,8 @@ function Format-DailyProfitDetails($Profit) {
 }
 
 function Format-CrossDayCorrection([string]$Day,$Profit) {
-    $pending = [int]$Profit.pending_cost_count -gt 0 -or @($Profit.pending_expenses).Count -gt 0
+    $pending = [int]$Profit.pending_cost_count -gt 0 -or @($Profit.pending_expenses).Count -gt 0 -or
+        ($null -ne $Profit.PSObject.Properties['promotion_pending'] -and [bool]$Profit.promotion_pending)
     $label = if ($pending) { '暂估，仍有成本或费用待核对' } else { '按当前已核实账表' }
     $details = if ($null -ne $Profit.PSObject.Properties['income_total']) { "`n`n" + (Format-DailyProfitDetails $Profit) } else { '' }
     return ("📊 {0}经营日结更新（跨日补齐）`n真实/线下订单：{1}单`n订单利润合计 ¥{2:N2}－经营支出 ¥{3:N2}＝当天赚/亏 ¥{4:N2}`n{5}；已更新原日期账表，此结果替代此前该日金额。{6}" -f
@@ -1026,6 +1056,26 @@ function Format-Money($Value) {
     return ('¥{0:N2}' -f $number)
 }
 
+function Format-DailyPromotion($Snapshot) {
+    $details = $Snapshot.PSObject.Properties['daily_profit_details']
+    if ($null -ne $details -and $null -ne $details.Value -and
+        $null -ne $details.Value.PSObject.Properties['promotion_pending'] -and $details.Value.promotion_pending) {
+        return '未确认（利润暂估）'
+    }
+    return Format-Money $Snapshot.today_promotion_expense
+}
+
+function Format-DailyProfitLabel($Snapshot) {
+    $details = $Snapshot.PSObject.Properties['daily_profit_details']
+    if ($null -eq $Snapshot.today_net_profit -or $null -eq $details -or $null -eq $details.Value -or
+        @($Snapshot.pending_cost).Count -gt 0 -or @($Snapshot.pending_delivery).Count -gt 0 -or
+        @($details.Value.pending_expenses).Count -gt 0 -or
+        ($null -ne $details.Value.PSObject.Properties['promotion_pending'] -and $details.Value.promotion_pending)) {
+        return '当天赚/亏（暂估）'
+    }
+    return '当天赚/亏'
+}
+
 function Build-Snapshot {
     $dashboardRows = Get-SheetRows '驾驶舱' 'A2:C19'
     $metrics = [ordered]@{}
@@ -1216,7 +1266,7 @@ function Build-Card($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
     $hasWarnings = $syncWarnings.Count -gt 0
     $isOperationallyDegraded = [bool]$Snapshot.sync_degraded
     $focusValue = if ($isNight) { Format-Money $Snapshot.today_net_profit } else { Format-Money $Snapshot.metrics['本月经营毛利'] }
-    $focusLabel = if ($isNight) { '当天赚/亏（暂估）' } else { '本月经营毛利（暂估）' }
+    $focusLabel = if ($isNight) { Format-DailyProfitLabel $Snapshot } else { '本月经营毛利（暂估）' }
     $profitNumber = if ($isNight) { Convert-ToNumber $Snapshot.today_net_profit } else { Convert-ToNumber $Snapshot.metrics['本月经营毛利'] }
     $profitColor = if ($null -ne $profitNumber -and $profitNumber -lt 0) { 'red' } else { 'green' }
     $profitBackground = if ($profitColor -eq 'red') { 'red-50' } else { 'green-50' }
@@ -1233,7 +1283,7 @@ function Build-Card($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
     })
 
     if ($isNight) {
-        $elements.Add([ordered]@{ tag = 'markdown'; content = "**推广费**　$(Format-Money $Snapshot.today_promotion_expense)　<font color='grey'>23:55 自动读取</font>" })
+        $elements.Add([ordered]@{ tag = 'markdown'; content = "**推广费**　$(Format-DailyPromotion $Snapshot)" })
         if ($null -ne $Snapshot.PSObject.Properties['daily_profit_details']) {
             $elements.Add([ordered]@{ tag = 'markdown'; content = (Format-DailyProfitDetails $Snapshot.daily_profit_details) })
         }
@@ -1347,7 +1397,7 @@ function Build-Card($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
     return [ordered]@{
         schema = '2.0'
         config = [ordered]@{
-            width_mode = 'fill'; update_multi = $true; summary = [ordered]@{ content = $(if ($isNight) { "宠速星经营日结：当天赚/亏（暂估）$focusValue" } else { "宠速星${modeName}同步：本月经营毛利（暂估）$focusValue" }) }
+            width_mode = 'fill'; update_multi = $true; summary = [ordered]@{ content = $(if ($isNight) { "宠速星经营日结：$focusLabel $focusValue" } else { "宠速星${modeName}同步：本月经营毛利（暂估）$focusValue" }) }
             style = [ordered]@{
                 color = [ordered]@{
                     'cus-primary' = [ordered]@{ light_mode = 'rgba(30,120,255,1)'; dark_mode = 'rgba(80,150,255,1)' }
@@ -1438,8 +1488,8 @@ function Build-Message($Snapshot, [bool]$Succeeded, [string]$FailureReason = '')
         $lines.Add("🧾 有效订单：$($Snapshot.today_total) 单")
         $lines.Add("真实单 $($Snapshot.today_natural)｜干预单 $($Snapshot.today_intervention)｜取消单 $($Snapshot.today_cancelled)｜线下单 $($Snapshot.today_offline)")
         $lines.Add('')
-        $lines.Add("💰 当天赚/亏（暂估）：$profitText")
-        $lines.Add("📣 推广费：$(Format-Money $Snapshot.today_promotion_expense)（23:55自动读取）")
+        $lines.Add("💰 $(Format-DailyProfitLabel $Snapshot)：$profitText")
+        $lines.Add("📣 推广费：$(Format-DailyPromotion $Snapshot)")
         if ($null -ne $Snapshot.PSObject.Properties['daily_profit_details']) {
             $lines.Add('')
             $lines.Add((Format-DailyProfitDetails $Snapshot.daily_profit_details))
@@ -1539,13 +1589,10 @@ try {
         if ($null -ne $promotionCapture) { Resolve-FailureNotification 'promotion-capture' }
     } catch {
         if ($Mode -ne 'night') { throw }
-        # 推广页与订单页使用不同接口。推广费读取失败不能阻断晚到订单补抓，
-        # 否则 23:00 之后产生的订单会一直缺失。继续同步订单和收入，但把
-        # 本次日结标为降级，明确提示净利润尚未扣除待补的推广费。
+        # Promotion amounts have their own dated follow-up. Do not rerun a
+        # successfully committed order/ledger close for this dependency alone.
         $promotionCaptureError = $_.Exception.Message
-        $nightRecoveryRequired = $true
-        $operationalDegraded = $true
-        $syncWarnings.Add("推广费尚未读取：订单、成本及收入已继续同步；本次赚/亏未扣除待补推广费，系统会在后续夜间任务继续补抓。详情：$promotionCaptureError")
+        $syncWarnings.Add("推广费未确认：$promotionCaptureError；利润暂估，后续单独核对推广费。")
     }
     if (-not $SkipSync) {
         $dependencyCheck = Invoke-WithRetry 'chrome_cdp' {
@@ -1775,6 +1822,10 @@ try {
         }
         foreach ($day in @($pastDates | Sort-Object)) {
             $stage = Invoke-WithRetry 'prior_day_profit_readback' { Get-DailyNetProfit ([datetime]$day) } 2
+            if ([datetime]$day -ge $promotionAutomationStartDate) {
+                $dayCapture = Read-PromotionState (Join-Path $stateRoot "promotion_expense\$day.json") $day
+                $stage.value | Add-Member -NotePropertyName promotion_pending -NotePropertyValue (-not $dayCapture.ok)
+            }
             $priorDayReports.Add([pscustomobject]@{date=$day;profit=$stage.value})
         }
     }
@@ -1867,6 +1918,11 @@ try {
         $stage = Invoke-WithRetry 'notification' { Send-FeishuMessage $message $card $key } 2
         $stage.value
     }
+    $promotionFollowup = $null
+    if ($Mode -eq 'midday' -and $Date.Date -eq [datetime]::Today -and -not $DryRun -and -not $SkipSync) {
+        try { $promotionFollowup = Invoke-PromotionFollowup }
+        catch { $promotionFollowup = [ordered]@{status='retry_required';error=$_.Exception.Message} }
+    }
     $result = [ordered]@{
         ok = $true
         degraded = [bool]$operationalDegraded
@@ -1875,6 +1931,7 @@ try {
         orders_skipped = [bool]$SkipOrders
         inventory_skipped = [bool]$SkipInventory
         prior_day_corrections = @($priorDayNotifications)
+        promotion_followup = $promotionFollowup
         date = $dateText
         mode = $Mode
         fast_path = [ordered]@{

@@ -10,7 +10,7 @@ function Check([bool]$Pass, [string]$Label) {
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'agent/run_sync_and_notify.ps1'), [ref]$tokens, [ref]$errors)
 Check (@($errors).Count -eq 0) 'Main script must parse in Windows PowerShell'
-foreach ($name in @('Get-CellValue','Convert-ToNumber','Test-RowDate','Get-DailyNetProfit','Format-DailyProfitDetails','Format-CrossDayCorrection','Format-Money','Limit-Text','Build-Card','Build-Message')) {
+foreach ($name in @('Get-CellValue','Convert-ToNumber','Test-RowDate','Get-DailyNetProfit','Format-DailyProfitDetails','Format-CrossDayCorrection','Format-Money','Format-DailyPromotion','Format-DailyProfitLabel','Limit-Text','Build-Card','Build-Message')) {
     $f = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     if ($null -eq $f) { throw "Missing production function $name" }
     $body = $f.Body.Extent.Text.Substring(1, $f.Body.Extent.Text.Length-2)
@@ -76,6 +76,23 @@ Check ($detailBlocks.Count -eq 1) 'Card must show the details once'
 $message = Build-Message $snapshot $true
 Check ($message.Contains($details)) 'Text fallback differs from card'
 Check ((Format-CrossDayCorrection '2026-11-14' $profit).Contains($details)) 'Cross-day correction differs from card'
+$profit.promotion_pending = $true
+Check ((Build-Message $snapshot $true) -match '推广费：未确认' -and (Build-Message $snapshot $true) -notmatch '23:55') 'Text misrepresents unconfirmed promotion'
+Check ((Build-Card $snapshot $true | ConvertTo-Json -Depth 30) -match '推广费.*未确认') 'Card misrepresents unconfirmed promotion'
+Check ((Format-CrossDayCorrection '2026-11-14' $profit) -match '暂估') 'Prior-day correction hides unconfirmed promotion'
+$profit.promotion_pending = $false
+$profit.promotion_expense = 0
+$profit.net_profit = 80.48
+$snapshot.today_promotion_expense = 0
+$snapshot.today_net_profit = 80.48
+Check ((Build-Message $snapshot $true) -match '推广费：¥0\.00' -and (Build-Message $snapshot $true) -notmatch '未确认|暂估') 'Text warns on verified zero'
+Check ((Build-Card $snapshot $true | ConvertTo-Json -Depth 30) -match '推广费[^\r\n]*¥0\.00') 'Card omits verified zero'
+Check ((Format-DailyProfitDetails $profit).Contains('＝97.95－0.00－10.47－7.00－0.00－0.00＝80.48元')) 'Verified zero omitted the final equation'
+Check ((Build-Card $snapshot $true | ConvertTo-Json -Depth 30) -notmatch '当天赚/亏（暂估）') 'Card still calls verified profit an estimate'
+$snapshot.pending_cost = @([pscustomobject]@{daily_order_no='1';order_no='fixture';note='fixture'})
+Check ((Build-Message $snapshot $true) -match '当天赚/亏（暂估）') 'Unresolved costs must still label profit as an estimate'
+$snapshot.pending_cost = @()
+$profit.PSObject.Properties.Remove('promotion_pending')
 $snapshot.PSObject.Properties.Remove('daily_profit_details')
 Check ((Build-Card $snapshot $true).schema -eq '2.0') 'Legacy snapshot no longer renders'
 Check ((Build-Message $snapshot $true) -notmatch '首次配送费') 'Legacy snapshot fabricates missing components'

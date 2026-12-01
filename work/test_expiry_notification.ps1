@@ -14,6 +14,8 @@ $requiredFunctions = @(
     'Get-ExpiryRemainingText',
     'Get-ExpiringProductRecords',
     'Format-Money',
+    'Format-DailyPromotion',
+    'Format-DailyProfitLabel',
     'Limit-Text',
     'Get-FailureGuidance',
     'Build-Card',

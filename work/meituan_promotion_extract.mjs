@@ -32,10 +32,9 @@ function getShanghaiHour() {
 function assertDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) throw new Error('--date must use YYYY-MM-DD');
   const today = getShanghaiDate();
-  const yesterday = getShanghaiDate(-1);
-  const isRecovery = value === yesterday;
-  if (value !== today && !isRecovery) {
-    throw new Error(`Promotion dashboard can only prove today's spend or yesterday's settled spend (${today}), requested ${value}`);
+  const isRecovery = value < today;
+  if (value > today || value < getShanghaiDate(-7)) {
+    throw new Error(`Promotion history automatic recovery window exceeded: ${value}`);
   }
   return { today, isRecovery };
 }
@@ -159,10 +158,11 @@ function walk(value, visitor, path = '') {
 }
 
 function findHomepageTotal(response) {
+  if (response?.code !== 0) throw new Error('Promotion homepage API did not report success');
   const candidates = [];
   walk(response, (object, path) => {
     for (const [key, value] of Object.entries(object)) {
-      if (key === 'total' && Number.isFinite(Number(value))) candidates.push({ path: path ? `${path}.${key}` : key, value: Number(value) });
+      if (key === 'total' && value != null && String(value).trim() !== '' && Number.isFinite(Number(value))) candidates.push({ path: path ? `${path}.${key}` : key, value: Number(value) });
     }
   });
   const preferred = candidates.find((item) => /(^|\.)data\.total$/.test(item.path))
@@ -174,43 +174,44 @@ function findHomepageTotal(response) {
   return preferred.value / 100;
 }
 
-function findHistorySpend(response, date, accountTotal) {
+function findHistorySpend(response, date, isRecovery) {
+  if (response?.code !== 0) throw new Error('Promotion history API did not report success');
+  const { count, flowVoList } = response.data || {};
+  if (!Array.isArray(flowVoList) || !Number.isSafeInteger(count) || count < flowVoList.length ||
+      (count > 0 && flowVoList.length === 0)) {
+    throw new Error('Unexpected promotion history response shape');
+  }
   const matches = [];
-  walk(response, (object) => {
-    const reason = String(object.reason ?? object.bizReason ?? object.remark ?? object.title ?? '');
-    const time = String(object.date ?? object.tradeDate ?? object.time ?? object.createTime ?? object.createdAt ?? object.tradeTime ?? object.occurTime ?? '');
-    const amountRaw = object.amount ?? object.changeAmount ?? object.tradeAmount ?? object.money;
-    const amount = Number(amountRaw);
-    if (/推广消费/.test(reason) && Number.isFinite(amount) && time.startsWith(date)) {
-      matches.push({ amount: Math.abs(amount), provisional: Boolean(object.unDebit), time });
+  let previousDate = null;
+  for (const row of flowVoList) {
+    const time = row?.date;
+    const day = typeof time === 'string' ? time.slice(0, 10) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || (previousDate && previousDate < day) ||
+        typeof row.reason !== 'string' || !row.reason.trim()) {
+      throw new Error('Promotion history has malformed or unordered ledger rows');
     }
-  });
+    previousDate = day;
+    if (day === date && /推广消费/.test(row.reason)) {
+      if (!Number.isFinite(row.amount) || typeof row.unDebit !== 'boolean') {
+        throw new Error(`Invalid promotion history amount or settlement flag for ${date}`);
+      }
+      matches.push({ amount: Math.abs(row.amount), provisional: row.unDebit });
+    }
+  }
+  // The account page loads the newest ledger page first. A truncated page can
+  // only prove uniqueness or absence if it reaches past the day's boundary.
+  if (isRecovery && count !== flowVoList.length && !(previousDate && previousDate < date)) {
+    throw new Error(`Promotion history row for ${date} was not found or verified; returned page does not cover the whole day`);
+  }
+  // On the current day the running total can accompany a settled row.
   const provisional = matches.filter((item) => item.provisional);
-  if (provisional.length === 1) return provisional[0];
+  if (!isRecovery && provisional.length === 1) return provisional[0];
   if (matches.length === 1) return matches[0];
-  if (Math.abs(accountTotal) <= 0.001 && provisional.length === 0) {
-    return { amount: 0, provisional: true, time: null };
+  if (matches.length !== 0) {
+    throw new Error(`Expected one promotion history row for ${date}, found ${matches.length}`);
   }
-  throw new Error(`Expected one current promotion history row for ${date}, found ${matches.length}: ${JSON.stringify(matches)}`);
-}
-
-async function getHistoryTableSpend(targetId, date, allowMissingZero = false) {
-  const result = await evaluate(targetId, `(() => {
-    const date = ${JSON.stringify(date)};
-    const rows = document.body.innerText.split('\\n').map((line) => line.trim()).filter(Boolean);
-    const matches = rows.filter((line) => line.startsWith(date + ' 00:00:00~23:59:59') && line.includes('推广消费'));
-    if (matches.length !== 1) return { error: 'expected_one_row', count: matches.length };
-    const amountMatch = matches[0].match(/推广消费\\s+([+-]?\\d+(?:\\.\\d+)?)/);
-    if (!amountMatch) return { error: 'amount_not_found', count: matches.length };
-    return { amount: Math.abs(Number(amountMatch[1])), row_count: matches.length };
-  })()`);
-  if (allowMissingZero && result?.error === 'expected_one_row' && Number(result?.count) === 0) {
-    return { amount: 0, time: date, provisional: true };
-  }
-  if (result?.error || !Number.isFinite(Number(result?.amount))) {
-    throw new Error(`Could not uniquely read promotion history table for ${date}: ${result?.error || 'unknown'}`);
-  }
-  return { amount: Number(result.amount), time: date, provisional: false };
+  // Today's separate account total must confirm zero.
+  return isRecovery ? { amount: 0, provisional: false, noSpend: true } : null;
 }
 
 async function main() {
@@ -221,18 +222,20 @@ async function main() {
   try {
     const historyUrl = withPromotionPage(promotionPortal.url, '#/account?scrollConsume=true');
     const historyResponse = await captureJsonResource(promotionPortal.targetId, historyUrl, '/ad/v3/flow/r/history');
-    const historySpend = findHistorySpend(historyResponse, args.date, 0);
+    const historySpend = findHistorySpend(historyResponse, args.date, dateMode.isRecovery);
     if (dateMode.isRecovery && historySpend.provisional) {
       throw new Error(`Promotion history row for ${args.date} is not settled yet`);
     }
 
-    let accountTotal = historySpend.amount;
+    let accountTotal = historySpend?.amount;
     if (!dateMode.isRecovery) {
       const homepageUrl = withPromotionPage(promotionPortal.url, '#/index');
       const homepage = await captureJsonResource(promotionPortal.targetId, homepageUrl, '/ad/v4/homepage/account/info');
       accountTotal = findHomepageTotal(homepage);
+      if (getShanghaiDate() !== args.date) throw new Error('Promotion account date changed during capture');
+      if (!historySpend && accountTotal !== 0) throw new Error(`Promotion history row for ${args.date} was not found; missing is not zero`);
     }
-    if (!dateMode.isRecovery && Math.abs(accountTotal - historySpend.amount) > 0.01) {
+    if (!dateMode.isRecovery && historySpend && Math.abs(accountTotal - historySpend.amount) > 0.01) {
       throw new Error(`Promotion totals disagree: homepage=${accountTotal.toFixed(2)}, history=${historySpend.amount.toFixed(2)}`);
     }
     const capturedAmount = dateMode.isRecovery ? historySpend.amount : accountTotal;
@@ -246,8 +249,8 @@ async function main() {
       history_un_debited: !dateMode.isRecovery,
       captured_at: new Date().toISOString(),
       evidence: dateMode.isRecovery
-        ? ['promotion_history_table']
-        : ['homepage_account_total', 'promotion_history_table'],
+        ? [historySpend.noSpend ? 'promotion_history_no_spend' : 'promotion_history_table']
+        : (historySpend ? ['homepage_account_total', 'promotion_history_table'] : ['homepage_account_total', 'no_matching_history_row']),
     }), resolve));
   } finally {
     await releasePetstarMerchantTab(promotionPortal);

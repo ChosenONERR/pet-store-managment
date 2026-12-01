@@ -16,6 +16,7 @@ $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
 # owner's normal user authorization. Remove every host-routing marker in this
 # child only, then pin the local config root; never copy or expose OAuth tokens.
 . (Join-Path $PSScriptRoot 'runtime_paths.ps1')
+. (Join-Path $PSScriptRoot 'promotion_recovery.ps1')
 Initialize-PetstarLarkUserEnvironment
 $powershellExe = Get-PetstarWindowsPowerShell
 $syncScript = Join-Path $PSScriptRoot 'run_sync_and_notify.ps1'
@@ -47,7 +48,8 @@ switch ($Job) {
         Invoke-Script $syncScript @('-Date',$today.ToString('yyyy-MM-dd'),'-Mode','reminder','-SkipInventory','-ProjectRoot',$ProjectRoot)
     }
     'Promotion' {
-        Invoke-Script $promotionScript @('-Date',$today.ToString('yyyy-MM-dd'),'-ProjectRoot',$ProjectRoot)
+        $businessDate = Get-PromotionBusinessDate ([datetime]::Now)
+        Invoke-Script $promotionScript @('-Date',$businessDate.ToString('yyyy-MM-dd'),'-ProjectRoot',$ProjectRoot)
     }
     'Night' {
         $targetDate = $today.AddDays(-1).ToString('yyyy-MM-dd')

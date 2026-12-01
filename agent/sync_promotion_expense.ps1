@@ -15,17 +15,8 @@ $extractor = Join-Path $projectRoot 'work\meituan_promotion_extract.mjs'
 $recordScript = Join-Path $projectRoot 'agent\record_finance_event.ps1'
 $runtimePaths = Join-Path $projectRoot 'agent\runtime_paths.ps1'
 . $runtimePaths
-$powershellExe = Get-PetstarWindowsPowerShell
-$dependencyCheck = Get-PetstarWebAccessCheck
+. (Join-Path $PSScriptRoot 'promotion_recovery.ps1')
 $dateText = $Date.ToString('yyyy-MM-dd')
-
-function Write-AtomicJson([string]$Path, $Value) {
-    $directory = Split-Path $Path -Parent
-    if (-not (Test-Path -LiteralPath $directory)) { $null = New-Item -ItemType Directory -Path $directory }
-    $temporary = "$Path.tmp.$PID"
-    [System.IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json -Depth 10), [System.Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $temporary -Destination $Path -Force
-}
 
 function Invoke-JsonProcess([string]$Executable, [string[]]$Arguments, [string]$FailureLabel) {
     $global:LASTEXITCODE = 0
@@ -40,10 +31,11 @@ function Invoke-JsonProcess([string]$Executable, [string[]]$Arguments, [string]$
 }
 
 try {
-    $isRecoveryDate = $Date.Date -eq [datetime]::Today.AddDays(-1)
-    if ($Date.Date -ne [datetime]::Today -and -not $isRecoveryDate) {
-        throw "推广后台只能读取当天消费或前一天已结算消费：$dateText"
+    if ($Date.Date -gt [datetime]::Today -or $Date.Date -lt [datetime]::Today.AddDays(-7)) {
+        throw "推广费超出自动补查范围：$dateText"
     }
+    $powershellExe = Get-PetstarWindowsPowerShell
+    $dependencyCheck = Get-PetstarWebAccessCheck
     if (-not (Test-Path -LiteralPath $extractor -PathType Leaf)) { throw "缺少推广费读取脚本：$extractor" }
     $dependency = @(& node $dependencyCheck 2>&1 | ForEach-Object { [string]$_ })
     if ($LASTEXITCODE -ne 0 -or -not ($dependency -match 'chrome: ok') -or -not ($dependency -match 'proxy: ready')) {
@@ -59,6 +51,7 @@ try {
         } catch {
             $attemptError = [string]$_.Exception.Message
             $errors.Add($attemptError)
+            if ($attemptError -match 'Promotion history row.+(?:not settled yet|was not found)') { break }
             # A missing/stale DevTools endpoint does not improve by reopening the
             # promotion page three times. Stop immediately and let the scheduled
             # recovery try again after Chrome becomes reachable.
@@ -67,7 +60,9 @@ try {
         }
     }
     if ($null -eq $extraction) { throw ($errors -join '；') }
-    if (-not $extraction.ok) { throw '美团推广费读取结果未标记成功' }
+    if (-not $extraction.ok -or [string]$extraction.date -ne $dateText -or $null -eq $extraction.amount) {
+        throw '美团推广费读取结果未通过日期或金额校验'
+    }
     $amount = [math]::Round([double]$extraction.amount, 2)
     if ($amount -lt 0) { throw "推广费不能为负数：$amount" }
 
@@ -100,27 +95,29 @@ try {
         evidence = @($extraction.evidence)
     }
     if (-not $DryRun) {
-        Write-AtomicJson (Join-Path $promotionStateRoot "$dateText.json") $result
-        Write-AtomicJson (Join-Path $stateRoot 'promotion_expense_last_run.json') $result
+        Write-PromotionState (Join-Path $promotionStateRoot "$dateText.json") $result
+        Write-PromotionState (Join-Path $stateRoot 'promotion_expense_last_run.json') $result
     }
     $result | ConvertTo-Json -Depth 8
 } catch {
     $reason = $_.Exception.Message
     $awaitingSettlement = [bool]($reason -match 'Promotion history row.+not settled yet|推广流水.+尚未结算')
+    $missingHistory = [bool]($reason -match 'Promotion history row.+was not found')
     $failure = [ordered]@{
         ok=$false
         date=$dateText
-        error=$reason
-        status=$(if($awaitingSettlement){'awaiting_settlement'}else{'capture_failed'})
-        notification=$(if($awaitingSettlement){'retry_after_settlement'}else{'deferred_to_night_sync'})
+        error=([regex]::Replace($reason, 'https?://\S+', '[链接已省略]'))
+        status=$(if($awaitingSettlement){'awaiting_settlement'}elseif($missingHistory){'missing_history'}else{'capture_failed'})
+        notification='pending_promotion_recovery'
         failed_at=[datetime]::Now.ToString('yyyy-MM-dd HH:mm:ss')
     }
     if (-not $DryRun) {
-        Write-AtomicJson (Join-Path $stateRoot 'promotion_expense_last_run.json') $failure
+        Write-PromotionState (Join-Path $promotionStateRoot "pending-$dateText.json") $failure
+        Write-PromotionState (Join-Path $stateRoot 'promotion_expense_last_run.json') $failure
     }
     $failure | ConvertTo-Json -Depth 6
-    # 23:55 时美团尚未结算当天流水属于可预期状态，不把计划任务标成故障。
-    # 00:00 日结和 00:20/00:40 补偿任务仍会继续尝试；真正的抓取错误保持非零退出码。
-    if ($awaitingSettlement) { exit 0 }
+    # Missing or unsettled data remains in the dated follow-up queue. A
+    # transport or write failure still returns a non-zero exit code.
+    if ($awaitingSettlement -or $missingHistory) { exit 0 }
     exit 1
 }
