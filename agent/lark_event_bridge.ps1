@@ -487,7 +487,7 @@ function Invoke-CodexAndReply($Event, [string]$AuthorizedOpenId, [string]$Messag
         $queued = Add-PendingConfirmation $draft
         if ($queued.duplicate) {
             $existing = $queued.existing
-            $queueText = "相同修改已经在待确认队列中，没有重复新增。`n`n$([string]$existing.preview)"
+            $queueText = Format-QueuedConfirmationReply $existing $queued.position $queued.active -Existing
             $null = Send-Acknowledgement $AuthorizedOpenId $queueText ([string]$Event.message_id) 'preview-duplicate'
             Write-BridgeLog "codex mutation deduplicated requested_change_id=$($draft.change_id) existing_change_id=$($existing.change_id)"
         } else {
@@ -1237,6 +1237,18 @@ function Test-ConfirmationText([string]$Text) {
     return [bool]($Text -match '^\s*(?:确认|确认执行|确定|执行|可以|没问题|就这样|好的?[,，]?\s*(?:确认|执行))(?:\s*[:：#-]?\s*([A-Fa-f0-9]{8}))?\s*[。！!]*\s*$')
 }
 
+function Get-ConfirmationWithExpiry([string]$Text) {
+    $verb = '确认(?:执行)?(?:\s+([a-fA-F0-9]{8}))?'
+    $separator = '\s*[，,；;：:]\s*'
+    if ($Text -match "^\s*$verb$separator(\S.*?)\s*$") {
+        return [pscustomobject]@{change_id=([string]$Matches[1]).ToUpperInvariant();answer=[string]$Matches[2]}
+    }
+    if ($Text -match "^\s*(\S.*?)$separator$verb\s*[。！!]*\s*$") {
+        return [pscustomobject]@{change_id=([string]$Matches[2]).ToUpperInvariant();answer=[string]$Matches[1]}
+    }
+    return $null
+}
+
 function Get-RequestedConfirmationId([string]$Text) {
     if ($Text -match '(?i)([a-f0-9]{8})') { return $Matches[1].ToUpperInvariant() }
     return ''
@@ -1313,9 +1325,20 @@ function Add-PendingConfirmation($Pending) {
         for ($index = 0; $index -lt @($state.queue).Count; $index++) {
             $candidates += [pscustomobject]@{item=@($state.queue)[$index];position=2+$index}
         }
+        $purchasePlan = Get-PendingPurchaseSignature $Pending.operations
+        $source = [string]$Pending.original_message
+        $anotherBatch = $purchasePlan -and $source -match '(?:另外|另|再|又)(?:补货|进货|采购|买|一(?:批|笔))|另一(?:批|笔)|不同批次|新的一批'
+        $newPurchaseFacts = $source -match '补货|进货|采购|买了|进了|入库|到货' -and
+            $source -match '\d+(?:\.\d+)?\s*(?:元|袋|盒|包|个|件|箱|支|瓶|罐)'
+        $interventionKey = if ([string]$Pending.original_message -notmatch '备注.{0,6}(?:改|更新|更正|另外|补充)') {
+            Get-PendingInterventionSignature $Pending.operations
+        }
         $duplicate = @($candidates | Where-Object {
             [string]$_.item.conversation_hash -eq [string]$Pending.conversation_hash -and
-            [string]$_.item.operation_signature -eq [string]$Pending.operation_signature
+            ((-not $anotherBatch -and [string]$_.item.operation_signature -eq [string]$Pending.operation_signature) -or
+                ($interventionKey -and $interventionKey -eq (Get-PendingInterventionSignature $_.item.operations)) -or
+                ($purchasePlan -and -not $anotherBatch -and -not $newPurchaseFacts -and
+                    $purchasePlan -eq (Get-PendingPurchaseSignature $_.item.operations)))
         } | Select-Object -First 1)
         if ($duplicate.Count -gt 0) {
             return [pscustomobject]@{
@@ -1390,9 +1413,14 @@ function Complete-PendingConfirmation([string]$ChangeId) {
     }
 }
 
-function Format-QueuedConfirmationReply($Draft, [int]$Position, $Active) {
-    if ($Position -le 1) { return [string]$Draft.preview }
-    return "已保存为第 $Position 项待确认，没有丢失。`n`n本条准备修改：`n$($Draft.preview)`n`n当前先处理第1项 $($Active.change_id)。回复确认或取消后，我会自动展示下一项。"
+function Format-QueuedConfirmationReply($Draft, [int]$Position, $Active, [switch]$Existing) {
+    if ($Position -le 1) {
+        if ($Existing) { return "这项已在待确认队列里，没有重复新增。`n`n$($Draft.preview)" }
+        return [string]$Draft.preview
+    }
+    $intro = if ($Existing) { "这项已在队列第 $Position 项，没有重复新增。" } else { "已保存为第 $Position 项待确认，没有丢失。" }
+    $queuedPreview = ([string]$Draft.preview -replace '(?m)^[ \t]*回复“确认”执行；[^\r\n]*\r?\n?','').TrimEnd()
+    return "$intro`n`n本条准备修改（暂未执行）：`n$queuedPreview`n`n当前待确认的是 $($Active.change_id)｜$(Get-PendingRequestSummary $Active)。直接回复「确认」只处理当前这笔。"
 }
 
 function Get-ActivePendingConfirmation($Event) {
@@ -1424,6 +1452,52 @@ function Test-PendingAmendment([string]$Text, $Pending) {
         if ([string]$Pending.effective_message -notmatch [regex]::Escape([string]$orderNo) -and $Text -notmatch '订单号.{0,6}(?:改|更正)') { return $false }
     }
     return $true
+}
+
+function Get-PendingPurchaseSignature($Operations) {
+    $ops = @($Operations | Where-Object { $_ })
+    if ($ops.Count -ne 1 -or $ops[0].action -ne 'Replenishment') { return $null }
+    $a = $ops[0].arguments
+    if (-not $a.goods_code -or [string]$a.date -notmatch '^\d{4}-\d{2}-\d{2}$' -or $null -eq $a.quantity -or $null -eq $a.purchase_amount) { return $null }
+    $key = [ordered]@{sku=([string]$a.goods_code).Trim().ToLowerInvariant();date=[string]$a.date;csx=([string]$a.transition_code).Trim().ToLowerInvariant();payment_date=[string]$a.payment_date}
+    foreach ($field in @('quantity','purchase_amount','payment_amount')) {
+        $value = Get-CodexActionValue $a $field
+        $number = 0D
+        if ($null -eq $value) { $key[$field] = $null; continue }
+        if (-not [decimal]::TryParse([string]$value,[Globalization.NumberStyles]::Number,[Globalization.CultureInfo]::InvariantCulture,[ref]$number)) { return $null }
+        $key[$field] = $number.ToString('G29',[Globalization.CultureInfo]::InvariantCulture)
+    }
+    # Used only when the incoming text lacks evidence of a distinct purchase.
+    # The owner can still explicitly register two otherwise identical lots.
+    return (ConvertTo-Json -InputObject $key -Depth 4 -Compress)
+}
+
+function Get-PendingInterventionSignature($Operations) {
+    $ops = @($Operations | Where-Object { $_ })
+    if ($ops.Count -eq 0 -or $ops[0].action -ne 'AddIntervention') { return $null }
+    $order = [string]$ops[0].arguments.order_no
+    if ($order -notmatch '^\d{10,30}$') { return $null }
+    $normalized = foreach ($op in $ops) {
+        if ($op.action -notin @('AddIntervention','SetOrderDeliveryFee','ConfirmSelfDelivery','RestoreInventory') -or
+            [string]$op.arguments.order_no -ne $order) { return $null }
+        $fields = [ordered]@{}
+        foreach ($p in @($op.arguments.PSObject.Properties | Sort-Object Name)) {
+            if ($p.Name -in @('event_id','note','action') -or $null -eq $p.Value -or [string]::IsNullOrWhiteSpace([string]$p.Value)) { continue }
+            $fields[$p.Name] = ([string]$p.Value).Trim()
+        }
+        if ($op.action -eq 'AddIntervention') {
+            $note = [string]$op.arguments.note
+            if ($note -match '(?:未|没(?:有)?|还未)恢复.{0,5}库存|库存.{0,5}(?:未|没(?:有)?|还未)恢复') {
+                $fields['inventory_note'] = 'not_restored'
+            } elseif ($note -match '(?:已|已经)恢复.{0,5}库存|恢复了库存|库存.{0,5}(?:已|已经)恢复') {
+                $fields['inventory_note'] = 'restored'
+            }
+        }
+        [ordered]@{action=[string]$op.action;arguments=$fields}
+    }
+    # Different notes can express the same plan; never collapse plans with
+    # different ordered actions, operator, amount, or other execution fields.
+    return (ConvertTo-Json -InputObject @($normalized) -Depth 12 -Compress)
 }
 
 function Get-OperationSignature($Operations) {
@@ -1885,10 +1959,10 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
 
     $isConfirmation = Test-ConfirmationText $MessageText
     $requestedChangeId = if ($isConfirmation) { Get-RequestedConfirmationId $MessageText } else { '' }
-    $combinedExpiryAnswer = ''
-    if ($pending -and $MessageText -match '^\s*确认(?:执行)?(?:\s+([a-fA-F0-9]{8}))?\s*[，,；;：:]\s*(\S.*?)\s*$') {
-        $requestedChangeId = ([string]$Matches[1]).ToUpperInvariant()
-        $combinedExpiryAnswer = [string]$Matches[2]
+    $combined = Get-ConfirmationWithExpiry $MessageText
+    $combinedExpiryAnswer = [string]$combined.answer
+    if ($combined.change_id) {
+        $requestedChangeId = [string]$combined.change_id
     }
     if ($pending -and $requestedChangeId -and $requestedChangeId -ne ([string]$pending.change_id).ToUpperInvariant()) {
         $null = Send-Acknowledgement $AuthorizedOpenId "你指定的是待确认项 $requestedChangeId，但当前待确认项是 $($pending.change_id)。为避免执行错账，本次没有修改表格；先核对当前项。" ([string]$Event.message_id) 'confirm-mismatch'
@@ -1896,6 +1970,29 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
     }
 
     $expiryQuestion = if ($pending) { Get-ReplenishmentExpiryQuestion @($pending.operations) } else { $null }
+    $asksNext = $MessageText -match '^\s*(?:我想|先)?(?:确认|看|看看|显示|处理)下(?:一|个)(?:项|笔|批|个批次|批次|个)?[。！？?!\s]*$'
+    $refersToIntervention = $MessageText -match '^\s*(?:我)?\s*(?:刚才|刚刚)?\s*说的(?:是)?(?:那个|那笔|这个|这笔)?(?:干预订单|干预单|补单)(?:登记)?[。！？?!\s]*$'
+    if ($asksNext -or $refersToIntervention) {
+        $reply = '当前没有可接续的待确认事项。本次没有新增草稿或写账。'
+        if ($pending) {
+            $state = Read-PendingConfirmationState
+            $queue = @($state.queue | Where-Object { $_.conversation_hash -eq $pending.conversation_hash })
+            $head = "当前 $($pending.change_id)｜$(Get-PendingRequestSummary $pending)"
+            if ($refersToIntervention) {
+                $related = @((@($pending) + $queue) | Where-Object { @($_.operations | Where-Object action -eq 'AddIntervention').Count -gt 0 })
+                $tail = if ($related.Count -eq 1) {
+                    "你说的干预登记已在队列：$($related[0].change_id)｜$(Get-PendingRequestSummary $related[0])。"
+                } elseif ($related.Count -gt 1) {
+                    "有多笔干预登记：$($related.change_id -join '、')。请指明编号。"
+                } else { '队列里没有待确认的干预登记。' }
+            } else {
+                $tail = if ($queue.Count -gt 0) { "下一项 $($queue[0].change_id)｜$(Get-PendingRequestSummary $queue[0])" } else { '后面没有排队事项。' }
+            }
+            $reply = "$head`n$tail`n本次只查询，没执行、没新增草稿。"
+        }
+        $null = Send-Acknowledgement $AuthorizedOpenId $reply ([string]$Event.message_id) 'clarify'
+        return [pscustomobject]@{handled=$true;result=$true}
+    }
     if ($pending -and ($MessageText -match '^\s*(?:那|请问|这笔|这项|这个|当前)?\s*(?:(?:还)?(?:缺少|缺|差)(?:的)?(?:是)?(?:什么|啥)(?:关键信息|信息|内容)?|(?:还)?(?:要|需要|得)补(?:充)?(?:什么|啥)|(?:为什么|为啥|怎么)(?:还是|还|又)?(?:不能|没法)(?:确认|执行))[？?。！!\s]*$' -or
         $MessageText -match '^\s*你刚(?:刚|才).{0,16}这项还缺关键信息')) {
         $summary = Get-PendingRequestSummary $pending
@@ -1910,12 +2007,14 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
         $legacyAnswer = ''
         if ($isConfirmation -and $singlePurchase -and -not $pending.needs_information -and $operations[0].result -and
             $pending.effective_message -ne $pending.original_message -and
-            [string]$pending.effective_message -match '^\s*确认(?:执行)?[，,]\s*([^；;]+)[；;]\s*原待确认请求[：:]') {
+            [string]$pending.effective_message -match '^\s*([^；;]+)[；;]\s*原待确认请求[：:]') {
             # The old preview may contain the owner's explicit follow-up but
             # lack the structured flag. Recover only on a new confirmation.
-            $legacyText = [string]$Matches[1]
-            $legacyFacts = Resolve-ReplenishmentExpiryAnswer $legacyText $expiryQuestion
-            if ($legacyFacts.no_expiry) { $legacyAnswer = $legacyText }
+            $legacy = Get-ConfirmationWithExpiry ([string]$Matches[1])
+            if ($legacy -and (-not $legacy.change_id -or $legacy.change_id -eq $pending.change_id)) {
+                $legacyFacts = Resolve-ReplenishmentExpiryAnswer $legacy.answer $expiryQuestion
+                if ($legacyFacts.no_expiry) { $legacyAnswer = $legacy.answer }
+            }
         }
         $answerText = if ($combinedExpiryAnswer) { $combinedExpiryAnswer } elseif ($legacyAnswer) { $legacyAnswer } elseif (-not $isConfirmation) { $MessageText }
         $expiryAnswer = if ($answerText) { Resolve-ReplenishmentExpiryAnswer $answerText $expiryQuestion }
@@ -1958,6 +2057,20 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
             $null = Send-Acknowledgement $AuthorizedOpenId "当前是 $($context.goods_code) 的原预览 $($pending.change_id)。补充内容未能与这笔预览匹配，本次没有写账。请核对下面这笔后再确认。`n$($pending.preview)" ([string]$Event.message_id) 'clarify'
             return [pscustomobject]@{handled=$true;result=$true}
         }
+    }
+
+    # Do not reinterpret an orphaned/repeated expiry reply as a new purchase.
+    # This also protects when the prior batch was confirmed and the queue has
+    # already advanced to an unrelated intervention or a multi-item preview.
+    $expiryReplyText = if ($combinedExpiryAnswer) { $combinedExpiryAnswer } else { $MessageText }
+    if (-not $isConfirmation -and ($combinedExpiryAnswer -or $expiryQuestion -or $expiryReplyText -match '^\s*(?:(?:kw|csx)\s*\d+[\s，,:：]+)?(?:(?:本批|这批|这款|确实)\s*)?(?:没有|无)(?:到期|过期|保质|有效|效期)') -and
+        $expiryReplyText -match '^\s*(?:(?:kw|csx)\s*\d+[\s，,:：]+)?(?:(?:本批|这批|这款|确实)\s*)?(?:没有(?:到期|过期|保质|有效)|无(?:效期|到期|过期|保质|有效)|到期(?:日|日期)|效期|生产日期|保质期|先留空|(?:暂时|目前)(?:不知道|没查到))' -and
+        $expiryReplyText -notmatch '\d+(?:\.\d+)?\s*元|(?:再|另|又)补货') {
+        $contextText = if ($expiryQuestion) { [string]$expiryQuestion.reply } elseif ($pending) {
+            "当前待确认 $($pending.change_id)｜$(Get-PendingRequestSummary $pending)"
+        } else { '当前没有对应的待确认补货。' }
+        $null = Send-Acknowledgement $AuthorizedOpenId "$contextText`n没有新建补货，也没有写账。" ([string]$Event.message_id) 'clarify'
+        return [pscustomobject]@{handled=$true;result=$true}
     }
 
     if ($isConfirmation) {
@@ -2060,7 +2173,7 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
         $queued = Add-PendingConfirmation $draft
         if ($queued.duplicate) {
             $existing = $queued.existing
-            $duplicateReply = "相同修改已经在待确认队列中，没有重复新增。`n`n$([string]$existing.preview)"
+            $duplicateReply = Format-QueuedConfirmationReply $existing $queued.position $queued.active -Existing
             $null = Send-Acknowledgement $AuthorizedOpenId $duplicateReply ([string]$Event.message_id) 'preview-duplicate'
             Write-BridgeLog "pending confirmation deduplicated requested_change_id=$($draft.change_id) existing_change_id=$($existing.change_id)"
         } else {

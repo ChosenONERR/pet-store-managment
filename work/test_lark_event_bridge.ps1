@@ -456,6 +456,66 @@ try {
         [double]$script:testCalls[0].arguments.payment_amount -ne 330 -or $combined.ack -notmatch '无效期，日期留空' -or (Read-PendingConfirmation)) { throw '同一句补充无效期并确认未正确执行一次' }
 
     $script:testCalls.Clear()
+    $null = Invoke-TestMessage 'draft-suffix-expiry' '昨天补货效期追问单笔测试'
+    $suffixPending = Read-PendingConfirmation
+    $fallbackDraft = $suffixPending | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $fallbackDraft.change_id = 'ABCDEF10'
+    $fallbackDraft.original_message = '这批是不带日期的，确定'
+    $fallbackDraft.operations[0].arguments.no_expiry = $true
+    $fallbackDraft.operation_signature = Get-OperationSignature $fallbackDraft.operations
+    if (-not (Add-PendingConfirmation $fallbackDraft).duplicate -or @((Read-PendingConfirmationState).queue).Count -ne 0) {
+        throw '语义解析兜底产生的效期补答不得另建同一笔采购'
+    }
+    $independentLot = $suffixPending | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $independentLot.change_id = 'ABCDEF11'
+    $independentLot.original_message = '同一天又补货一批 kw1104 6袋，330元'
+    if ((Add-PendingConfirmation $independentLot).duplicate -or @((Read-PendingConfirmationState).queue).Count -ne 1) {
+        throw '明确另补一批时不能仅凭相同货号、数量和金额合并'
+    }
+    Save-PendingConfirmationState ([pscustomobject]@{active=$suffixPending;queue=@()})
+    $queuedIntervention = Invoke-TestMessage 'draft-intervention-behind-expiry' '昨天3402294620217435837是干预单，补单人爸爸，我自己送，库存已恢复'
+    $saved = Read-PendingConfirmationState
+    $intervention = @($saved.queue)[0]
+    if ($queuedIntervention.ack -match '回复“确认”执行' -or $queuedIntervention.ack -notmatch $suffixPending.change_id -or
+        $queuedIntervention.ack -notmatch '只处理当前这笔') { throw '排队回执不应引导用户确认到错误的队首' }
+    $beforeModel = $script:testCodexCalls.Count
+    $nextStatus = Invoke-TestMessage 'peek-next-queue' '确认下一个批次'
+    $orderStatus = Invoke-TestMessage 'refer-to-queued-intervention' '说的是那个干预订单登记'
+    if ($nextStatus.ack -notmatch $intervention.change_id -or $orderStatus.ack -notmatch $intervention.change_id -or
+        $script:testCodexCalls.Count -ne $beforeModel -or $script:testCalls.Count -or @((Read-PendingConfirmationState).queue).Count -ne 1) {
+        throw '引用排队事项不应调用模型另建草稿或提前执行'
+    }
+    $paraphrase = $intervention | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $paraphrase.change_id = 'ABCDEF01'
+    $paraphrase.operations[0].arguments.note = '同一笔订单的另一种说法'
+    $paraphrase.operation_signature = Get-OperationSignature $paraphrase.operations
+    $samePlan = Add-PendingConfirmation $paraphrase
+    if (-not $samePlan.duplicate -or $samePlan.existing.change_id -ne $intervention.change_id) { throw '同订单同操作仅改备注措辞没有去重' }
+    $changedPlan = $paraphrase | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $changedPlan.change_id = 'ABCDEF02'
+    $changedPlan.operations[0].arguments.person = '姐姐'
+    $changedPlan.operation_signature = Get-OperationSignature $changedPlan.operations
+    if (Get-PendingInterventionSignature $changedPlan.operations | Where-Object { $_ -eq (Get-PendingInterventionSignature $intervention.operations) }) {
+        throw '不同补单人不能被视为同一修改'
+    }
+    $suffix = Invoke-TestMessage 'none-expiry-then-confirm' '没有到期日，确认'
+    if ($script:testCalls.Count -ne 1 -or -not $script:testCalls[0].arguments.no_expiry -or
+        $script:testCalls[0].arguments.event_id -notmatch $suffixPending.change_id -or
+        $suffix.ack -notmatch '无效期，日期留空' -or (Read-PendingConfirmation).change_id -ne $intervention.change_id) {
+        throw '确认词后置未绑定原编号执行一次并推进队列'
+    }
+    $repeated = Invoke-TestMessage 'repeated-expiry-after-commit' '没有到期日，确认'
+    if ($repeated.ack -notmatch '没有新建补货' -or $script:testCodexCalls.Count -ne $beforeModel -or
+        $script:testCalls.Count -ne 1 -or (Read-PendingConfirmation).change_id -ne $intervention.change_id) {
+        throw '重复效期回复串到下一笔或新建了草稿'
+    }
+    $null = Invoke-TestMessage 'cancel-queued-intervention-fixture' '取消'
+    $noPending = Invoke-TestMessage 'repeated-expiry-with-empty-queue' '没有到期日，确认'
+    if ($noPending.ack -notmatch '当前没有对应的待确认补货' -or $script:testCalls.Count -ne 1 -or (Read-PendingConfirmation)) {
+        throw '队列已空时的旧确认不应新建补货'
+    }
+
+    $script:testCalls.Clear()
     $null = Invoke-TestMessage 'draft-deferred-expiry' '昨天补货效期追问单笔测试'
     $negative = Invoke-TestMessage 'deferred-expiry-do-not-book' '确认，先留空，不要记账'
     if ($negative.ack -notmatch '有到期日吗' -or $script:testCalls.Count) { throw '先留空但明确不记账时不得执行' }
