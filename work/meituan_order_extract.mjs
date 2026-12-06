@@ -37,32 +37,58 @@ export function classifyRefundGroup(group = []) {
     }
     if (typeof value === 'object') {
       for (const [key, child] of Object.entries(value)) {
-        if (/title|status|state|text|desc|label|result|progress|reason|message/i.test(key)) {
+        if (/^(?:title|status|statusText|state|stateText|text|statusDesc|label|result|progress)$/i.test(key)) {
           collect(child, depth + 1);
         }
       }
     }
   };
-  collect(group);
-  const combined = statusTexts.join('｜').replace(/\s+/g, '');
+  for (const record of group) {
+    collect(record);
+    // A completion sentence in the platform's received step is distinct from
+    // customer reasons, descriptions and merchant approval notes.
+    if (/^(?:商家已收货|商家确认收货)$/.test(String(record?.title || record?.statusText || '').trim())) {
+      for (const key of ['desc', 'description', 'content', 'message', 'subTitle']) {
+        const value = record[key];
+        if (typeof value === 'string' && /退货退款(?:已)?完成/.test(value)) collect(value);
+      }
+    }
+  }
+  const success = /^(?:(?:顾客|用户|平台|系统)?(?:退货退款|仅退款|退款)(?:已)?(?:成功|完成|到账)|(?:已退款|已完成退款)|该笔退款会自动退给顾客[，,]退货退款已完成)[。！!]?$/;
+  const cancelled = /^(?:(?:顾客|用户|买家)(?:已)?(?:取消|撤销|撤回)(?:全部|部分)?(?:退货退款|退款|退货)(?:申请|请求)|(?:退款|退货退款)(?:已)?(?:关闭|取消|撤销)|(?:关闭|取消|撤销)(?:退货)?退款)[。！!]?$/;
+  const rejected = /^(?:商家)?(?:已)?(?:拒绝|驳回)(?:全部|部分)?(?:退货)?退款(?:申请|请求)?[。！!]?$/;
+  const waiting = /申请(?:全部|部分)?(?:退货退款|退款|退货)|(?:退货)?退款(?:处理中|待处理|审核中|协商中|申请中)|(?:同意|通过)(?:了)?(?:全部|部分)?(?:退货退款|退款|退货)(?:申请|请求)?|售后处理中|等待.{0,12}(?:退货|退款|收货)|商家(?:已收货|确认收货)/;
+  const compact = (text) => text.replace(/\s+/g, '');
+  const completionText = statusTexts.find((text) => success.test(compact(text)));
+  const closureText = statusTexts.find((text) => cancelled.test(compact(text)));
+  const rejectionText = statusTexts.find((text) => rejected.test(compact(text)));
+  const negated = statusTexts.some((text) => /^(?:退款(?:尚?未|失败)|(?:尚?未|没有)(?:完成|成功)退款)/.test(compact(text)));
   const explicitCompleted = group.some((record) => record?.completed === true
     || record?.isCompleted === true
     || record?.refundSuccess === true);
-  const negatedCompletion = /(?:未|没有|尚未)(?:退款)?(?:完成|成功)|退款失败/.test(combined);
-  const completed = !negatedCompletion && (explicitCompleted
-    || /退款(?:成功|完成|已完成|到账)|已退款|(?:同意|已同意|通过|已通过)(?:退货)?退款|退货退款(?:成功|完成)|售后完成/.test(combined));
-  const closed = /退款(?:已)?(?:关闭|取消|撤销|拒绝|驳回)|(?:关闭|取消|撤销|拒绝|驳回)(?:退货)?退款/.test(combined);
-  const pending = /申请(?:退货)?退款|(?:退货)?退款(?:处理中|待处理|审核中|协商中|申请中)|等待.*(?:退货)?退款|售后处理中/.test(combined);
-  const state = completed ? 'completed' : closed ? 'closed' : pending ? 'pending' : 'unknown';
+  const received = statusTexts.some((text) => /^(?:商家已收货|商家确认收货)$/.test(compact(text)));
+  const noReturn = statusTexts.some((text) => /^(?:仅退款|退款无需退货|无需退货|仅退款成功|仅退款已完成)$/.test(compact(text)));
+  const pendingText = statusTexts.find((text) => waiting.test(compact(text)));
+  const completed = Boolean(completionText || explicitCompleted);
+  const conflict = completed && (negated || Boolean(closureText));
+  const state = conflict ? 'unknown' : completed ? 'completed' : closureText || rejectionText ? 'closed'
+    : !negated && pendingText ? 'pending' : 'unknown';
+  const completionIndex = state === 'completed' ? group.findIndex((record) => {
+    const headline = compact(String(record?.title || record?.statusText || ''));
+    if (success.test(headline)) return true;
+    if (/^(?:商家已收货|商家确认收货)$/.test(headline) && completionText && headline !== completionText) {
+      if (['desc','description','content','message','subTitle'].some((key) => record[key] === completionText)) return true;
+    }
+    return record?.refundSuccess === true;
+  }) : -1;
   return {
     state,
-    evidence: statusTexts.find((text) => {
-      const compact = text.replace(/\s+/g, '');
-      if (state === 'completed') return /退款|售后完成/.test(compact);
-      if (state === 'closed') return /退款/.test(compact);
-      if (state === 'pending') return /退款|售后/.test(compact);
-      return false;
-    }) || statusTexts[0] || '',
+    evidence: (conflict ? '同一售后存在完成与关闭或失败的冲突证据'
+      : state === 'completed' ? completionText
+      : state === 'closed' ? closureText || rejectionText : pendingText) || statusTexts[0] || '',
+    closureKind: state === 'closed' && closureText ? 'cancelled' : '',
+    returnState: received ? 'received' : noReturn ? 'no_return' : 'unknown',
+    completionIndex,
     statusTexts,
   };
 }
@@ -71,6 +97,7 @@ function parseArgs(argv) {
   const result = {};
   for (let i = 2; i < argv.length; i += 1) {
     const key = argv[i];
+    if (key === '--new-tab') result.newTab = true;
     if (key === '--start' || key === '--end') result[key.slice(2)] = argv[++i];
   }
   return result;
@@ -458,9 +485,7 @@ const extractPageExpression = `(() => {
     }
     return [...grouped.entries()].map(([recordId, group]) => {
       const classification = classifyRefundGroup(group);
-      const completedRecord = classification.state === 'completed'
-        ? group.find((record) => /(?:同意|通过|完成|成功|到账|已退款|售后完成)/.test(record.title || record.statusText || ''))
-        : null;
+      const completedRecord = group[classification.completionIndex] || null;
       const requestRecord = group.find((record) => record.moneyVO || record.refundFoodInfo)
         || group.find((record) => /申请.*(?:退款|退货)/.test(record.title || ''));
       const isFullReturn = group.some((record) => /全部退货|整单退货/.test(record.title || ''));
@@ -491,6 +516,8 @@ const extractPageExpression = `(() => {
         state: classification.state,
         statusText: classification.evidence,
         statusTexts: classification.statusTexts,
+        closureKind: classification.closureKind,
+        returnState: classification.returnState,
         completed: classification.state === 'completed',
         refundType: /部分退款/.test(completedRecord?.title || requestRecord?.title || '') ? '部分退款' : '退款',
         completedAt: completedRecord?.timeFormat || null,
@@ -552,7 +579,8 @@ const extractPageExpression = `(() => {
       expectedItemCount,
       items,
       refunds: refundRecords.filter((refund) => refund.state === 'completed' && refund.amount > 0),
-      refundObservations: refundRecords.filter((refund) => refund.state !== 'closed'
+      refundObservations: refundRecords.filter((refund) =>
+        (refund.state !== 'closed' || refund.closureKind === 'cancelled')
         && !(refund.state === 'completed' && refund.amount > 0)),
     };
   }).filter((order) => order.orderNo);
@@ -578,7 +606,7 @@ async function main() {
   const health = await proxy('/health');
   if (!health) throw new Error('CDP proxy is unavailable');
 
-  const opened = await openPetstarMerchantTab(ORDER_URL);
+  const opened = await openPetstarMerchantTab(ORDER_URL, { newTabOnly: Boolean(args.newTab) });
   const targetId = opened.targetId;
   if (!targetId) throw new Error('Could not create a background Chrome tab');
 

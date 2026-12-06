@@ -30,6 +30,10 @@ $larkCli = Join-Path $ProjectRoot 'agent\lark_cli_noexit.ps1'
 . (Join-Path $ProjectRoot 'agent\finance_transaction.ps1')
 . (Join-Path $ProjectRoot 'agent\runtime_paths.ps1')
 . (Join-Path $ProjectRoot 'agent\refund_notice_followup.ps1')
+. (Join-Path $ProjectRoot 'agent\refund_adjustments.ps1')
+# The listener historically accepts optional message properties on older CLI
+# envelopes; do not import the refund module's strictness into its scope.
+Set-StrictMode -Off
 $pythonExe = Get-PetstarPython
 # npm 原生 lark-cli.ps1 末尾会执行 exit，长驻监听器直接调用时会结束父进程。
 # 本地薄包装调用同一个官方 Node 入口，不会结束父进程，同时保留多行文本参数。
@@ -2246,15 +2250,41 @@ function Invoke-PendingConfirmationRetry([string]$AuthorizedOpenId, [string]$Cha
     }
 }
 
-function Process-Event([string]$Line, [string]$AuthorizedOpenId, [switch]$BypassConfirmation) {
-    $script:lastProcessFailure = $null
-    $script:lastProcessRetryable = $false
-    $script:lastProcessRetryAfterSeconds = 0
-    $script:lastProcessNeedsClarification = $false
-    if (-not $Line.Trim().StartsWith('{')) { return $false }
-    try { $event = $Line | ConvertFrom-Json } catch { return $false }
-    if ($event.sender_type -ne 'user' -or $event.sender_id -ne $AuthorizedOpenId) { return $false }
-    if ($event.message_type -ne 'text' -or $event.chat_type -ne 'p2p') { return $false }
+function Invoke-RefundReturnReply($Event, [string]$AuthorizedOpenId, [string]$MessageText) {
+    $intent = Get-RefundReturnReplyIntent $MessageText
+    if (-not $intent) { return $false }
+    $eventTime = [datetimeoffset]::Now
+    $epoch = 0L
+    if ([long]::TryParse([string]$Event.create_time,[ref]$epoch) -and $epoch -gt 0) {
+        $eventTime = [datetimeoffset]::FromUnixTimeMilliseconds($epoch)
+    }
+    $parent = if ($Event.parent_id) { [string]$Event.parent_id } elseif ($Event.root_id) { [string]$Event.root_id } else { '' }
+    $eventId = "refund-return-$($Event.message_id)"
+    if (Test-FinanceCommittedEvent $stateRoot $eventId) {
+        $null = Send-Acknowledgement $AuthorizedOpenId '这条退货处置已经登记，没有重复入库或改账。' ([string]$Event.message_id) 'refund-return'
+        return $true
+    }
+    $selection = Find-RefundReturnReplyTarget @(Read-RefundReturnNotices $stateRoot) @(Get-RefundEvents $ProjectRoot) $intent.locator $parent $eventTime
+    if (-not $selection.target) {
+        $choices = @($selection.choices | Select-Object -First 5 | ForEach-Object { "$($_.order_no)｜$($_.goods_code)×$($_.quantity)｜AF-$($_.key)" })
+        $reply = if ($choices.Count) { "请在处置前加上这笔的处理码，本次没改账：`n" + ($choices -join "`n") }
+            else { '这句话没有对应到有效的待处理退货（可能已处理、引用了其他消息或数量已变），没有改账。请用退货提醒上的处理码回复。' }
+        $null = Send-Acknowledgement $AuthorizedOpenId $reply ([string]$Event.message_id) 'refund-return'
+        return $true
+    }
+    $item = $selection.target
+    $quantityText = ([double]$item.quantity).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
+    $result = Invoke-PetstarEvent @('--action','SetRefundDisposition','--order-no',[string]$item.order_no,'--goods-code',[string]$item.goods_code,
+        '--refund-record-id',[string]$item.record_id,'--refund-expected-quantity',$quantityText,'--refund-product-id',[string]$item.product_id,'--refund-disposition',$intent.disposition,
+        '--note','店主回复指定退货提醒','--event-id',$eventId)
+    $done = switch ($intent.disposition) {
+        'returned_restocked' { '已登记可售入库，冲回对应商品成本；未修改美团库存' }
+        'returned_damaged' { '已登记退回报损，保留原商品成本，不重复记损失' }
+        default { '已登记未退货，保留原商品成本' }
+    }
+    $null = Send-Acknowledgement $AuthorizedOpenId "订单 $($item.order_no)｜$($item.goods_code)×$quantityText：$done。" ([string]$Event.message_id) 'refund-return'
+    return $true
+}
 
 function Invoke-RefundNoticeReply($Event, [string]$AuthorizedOpenId, [string]$MessageText) {
     $intent = Get-RefundNoticeAcknowledgementIntent $MessageText
@@ -2280,8 +2310,20 @@ function Invoke-RefundNoticeReply($Event, [string]$AuthorizedOpenId, [string]$Me
     return $true
 }
 
+function Process-Event([string]$Line, [string]$AuthorizedOpenId, [switch]$BypassConfirmation) {
+    $script:lastProcessFailure = $null
+    $script:lastProcessRetryable = $false
+    $script:lastProcessRetryAfterSeconds = 0
+    $script:lastProcessNeedsClarification = $false
+    if (-not $Line.Trim().StartsWith('{')) { return $false }
+    try { $event = $Line | ConvertFrom-Json } catch { return $false }
+    if ($event.sender_type -ne 'user' -or $event.sender_id -ne $AuthorizedOpenId) { return $false }
+    if ($event.message_type -ne 'text' -or $event.chat_type -ne 'p2p') { return $false }
+
     $messageText = [string]$event.content
     if (-not $BypassConfirmation -and -not $script:previewMode -and -not $script:confirmedExecution) {
+        if (Invoke-RefundReturnReply $event $AuthorizedOpenId $messageText) { return $true }
+        if (Invoke-RefundNoticeReply $event $AuthorizedOpenId $messageText) { return $true }
         $confirmationResult = Invoke-ConfirmationFlow $event $AuthorizedOpenId $messageText
         if ($confirmationResult.handled) { return [bool]$confirmationResult.result }
     }
@@ -2292,7 +2334,6 @@ function Invoke-RefundNoticeReply($Event, [string]$AuthorizedOpenId, [string]$Me
         return (Invoke-CodexAndReply $event $AuthorizedOpenId $messageText)
     }
 
-        if (Invoke-RefundNoticeReply $event $AuthorizedOpenId $messageText) { return $true }
     $orderSegments = @(Get-OrderSegments $messageText)
     $orderNumbers = @($orderSegments | ForEach-Object { $_.order_no })
     $isIntervention = $messageText -match '补单|干预(?:订)?单|刷单'

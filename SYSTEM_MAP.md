@@ -30,6 +30,14 @@
 
 ## 本轮维护登记
 
+### 退款状态与退货处置自动跟进
+
+- `work/meituan_order_extract.mjs` 按售后记录号识别待处理、已关闭、完成和证据冲突；商家同意和商家已收货本身都不等同退款成功，顾客撤销也不等同整单取消。关闭证据保留供同步核对，不依相同 SKU/金额合并不同售后。矛盾或缺少强证据不自动改账。
+- `agent/refund_adjustments.ps1`、`work/sync_meituan_orders.ps1` 只在同一记录有明确取消且没有已核实的商家冲回或人工处置时，冲销先前误计的申请；保留原始记录与审计原因。原记录有新完成证据或已核实金额冲突则重新提醒，不能遮蔽。
+- `work/meituan_refund_finance.mjs` 复用已绑定的美团店铺浏览器，每轮最多只读核对两笔候选，按订单号查询并匹配日期、当日单号、唯一正向订单流水及唯一反向退款流水。列表只有「商家已收货」时，还需财务入账时间晚于对应申请，才能认定退款完成。未返回、费用拆分不明或多笔无法唯一归属时保留待核对，不用顾客退款额估算商家冲回，也不猜测售后运费。已有人工核对额保持不变；不自动改平台账。
+- `agent/refund_notice_followup.ps1`、`agent/run_sync_and_notify.ps1`、`agent/lark_event_bridge.ps1` 按订单、售后、SKU 和数量保存实际发送的退货处置提示。精确续接「可售入库 / 退回报损 / 未退货」后，在财务事务内重新检查唯一待处理记录并更新对应成本和账面数量；歧义不执行。同样状态不重复发送；禁止修改美团退款、平台库存或把“已收货”自动当作可售入库。
+- `agent/finance_transaction.ps1` 为退款本地状态捕获写前快照，并和表格一起回滚。只在本地运行状态保存提醒回执，不把真实经营记录写进 Git。验证：`node work/test_meituan_refund_extraction.mjs`、`work/test_refund_merchant_settlement.ps1`、`work/test_refund_notice_followup.ps1`、`work/test_finance_transaction.ps1`；对已处理示例已分别只读核对美团订单页与财务页，没有重写真实订单。
+
 ### 2026-12-01 推广费独立补抓与零元日结
 
 - `agent/run_scheduled_job.ps1` 的 23:55 推广任务跨午夜补启动时仍取原经营日期；`work/meituan_promotion_extract.mjs` 和 `agent/sync_promotion_expense.ps1` 只读既有推广后台，近 7 日回查区分已结算消费、正常无消费和证据不足。有效流水覆盖目标日且没有消费才确认 ¥0；接口失败、缺少覆盖证据、金额不明或未结算不当成零元，禁止用次日累计回填历史。

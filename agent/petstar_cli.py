@@ -137,6 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["returned_restocked", "refund_no_return", "returned_damaged"],
     )
     event.add_argument("--retire-existing-new-code", action="store_true")
+    event.add_argument("--refund-record-id")
+    event.add_argument("--refund-product-id")
+    event.add_argument("--refund-expected-quantity", type=float)
     event.add_argument("--expiry-date")
     event.add_argument("--no-expiry", action="store_true")
     event.add_argument("--expiry-pending", action="store_true")
@@ -194,6 +197,9 @@ def main() -> int:
             ("TransitionCode", args.transition_code, False),
             ("NewGoodsCode", args.new_goods_code, False),
             ("RefundDisposition", args.refund_disposition, False),
+            ("RefundRecordId", args.refund_record_id, False),
+            ("RefundProductId", args.refund_product_id, False),
+            ("RefundExpectedQuantity", args.refund_expected_quantity, False),
             ("RetireExistingNewCode", args.retire_existing_new_code, True),
             ("ExpiryDate", args.expiry_date, False),
             ("NoExpiry", args.no_expiry, True),

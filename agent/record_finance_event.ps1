@@ -11,6 +11,9 @@
     [string]$TransitionCode,
     [string]$NewGoodsCode,
     [ValidateSet('returned_restocked','refund_no_return','returned_damaged')][string]$RefundDisposition,
+    [string]$RefundRecordId,
+    [string]$RefundProductId,
+    [Nullable[double]]$RefundExpectedQuantity,
     [switch]$RetireExistingNewCode,
     [Nullable[datetime]]$ExpiryDate,
     [switch]$NoExpiry,
@@ -1503,22 +1506,41 @@ switch ($Action) {
         if (-not $OrderNo -or $OrderNo -notmatch '^\d{10,30}$') { throw '确认退款商品状态必须提供有效平台订单号' }
         if (-not $GoodsCode -or $GoodsCode -notmatch '(?i)^(?:kw|csx)\d+$') { throw '确认退款商品状态必须提供有效 KW 或 CSX 货号' }
         if (-not $RefundDisposition) { throw '请明确退款商品是已退回入库、未退货，还是退回报损' }
+        if ($RefundRecordId -and ($RefundRecordId -notmatch '^[A-Za-z0-9_.:-]{1,120}$' -or
+            $RefundProductId -notmatch '^\d{5,30}$' -or $null -eq $RefundExpectedQuantity -or
+            $RefundExpectedQuantity -le 0 -or [double]::IsInfinity($RefundExpectedQuantity) -or [double]::IsNaN($RefundExpectedQuantity))) { throw '售后记录号、商品或确认数量无效' }
         $events = @(Get-RefundEventsForOrder $projectRoot $OrderNo)
-        $matched = @($events | ForEach-Object {
-            $event = $_
-            @($event.items | Where-Object { ([string]$_.goods_code).Trim().ToLowerInvariant() -eq $GoodsCode.Trim().ToLowerInvariant() } | ForEach-Object {
-                [pscustomobject]@{event_id=$event.event_id;record_id=$event.record_id;order_no=$OrderNo;goods_code=$_.goods_code;title=$_.title;quantity=$_.quantity;refund_amount=$event.customer_refund_amount;old_disposition=$_.disposition;new_disposition=$RefundDisposition}
-            })
+        $targets = @(Find-RefundDispositionTarget $events $GoodsCode $RefundRecordId)
+        $matched = @($targets | ForEach-Object {
+            [pscustomobject]@{event_id=$_.event.event_id;record_id=$_.event.record_id;order_no=$OrderNo;goods_code=$_.item.goods_code;title=$_.item.title;quantity=$_.item.quantity;refund_amount=$_.event.customer_refund_amount;old_disposition=$_.item.disposition;new_disposition=$RefundDisposition}
         })
-        if ($matched.Count -eq 0) { throw "退款记录中找不到订单 $OrderNo 的商品 $GoodsCode；请先同步美团订单" }
+        if ($matched.Count -ne 1) { throw "退款记录中不能唯一定位订单 $OrderNo 的商品 $GoodsCode；没有修改账目" }
+        if ($RefundRecordId) {
+            if ([string]$targets[0].item.product_id -cne $RefundProductId) { throw '该售后商品身份已变化，不能沿用原提醒' }
+            if ($RefundDisposition -eq 'refund_no_return' -and $targets[0].event.PSObject.Properties['return_state'] -and
+                $targets[0].event.return_state -eq 'received') { throw '美团已确认商家收货，不能登记未退货' }
+            if ([math]::Abs([double]$matched[0].quantity - [double]$RefundExpectedQuantity) -gt 0.000001) { throw '该售后商品数量已变化，不能沿用原提醒' }
+            if ($matched[0].old_disposition -eq $RefundDisposition -and -not $DryRun) {
+                Complete-CurrentFinanceTransaction
+                [ordered]@{ok=$true;duplicate=$true;action=$Action;result=$matched[0]} | ConvertTo-Json -Depth 7
+                exit 0
+            }
+            if ($matched[0].old_disposition -ne 'pending') { throw '该售后商品已有处置结果，旧提醒不能覆盖' }
+            $sourceItems = @(Get-SheetRows '订单商品' 'A2:Q4001' | Where-Object {
+                (Get-CellValue $_ 2) -ceq $OrderNo -and (Get-CellValue $_ 5) -eq $GoodsCode
+            })
+            if ($sourceItems.Count -ne 1 -or (Get-CellValue $sourceItems[0] 16) -cne $RefundProductId -or
+                (Convert-ToNumber (Get-CellValue $sourceItems[0] 8)) -lt $RefundExpectedQuantity) {
+                throw '原订单商品、规格或数量不能唯一核对；没有改账'
+            }
+        }
         if ($DryRun) {
             [ordered]@{ok=$true;dry_run=$true;action=$Action;result=[ordered]@{order_no=$OrderNo;goods_code=$GoodsCode.ToLowerInvariant();title=$matched[0].title;quantity=$matched[0].quantity;refund_amount=$matched[0].refund_amount;old_disposition=$matched[0].old_disposition;new_disposition=$RefundDisposition;affected_tables=@('退款补偿状态','订单商品成本','订单汇总','对应月份收入','SKU成本主表账面库存')}} | ConvertTo-Json -Depth 10
             Complete-CurrentFinanceTransaction
             exit 0
         }
-        $script:refundStateBackupPath = Get-RefundAdjustmentStatePath $projectRoot
-        $script:refundStateBackup = [IO.File]::ReadAllText($script:refundStateBackupPath, [Text.Encoding]::UTF8)
-        $updated = @(Set-RefundItemDisposition $projectRoot $OrderNo $GoodsCode $RefundDisposition $Note)
+        Register-FinanceRefundStateBeforeImage $script:financeTransaction
+        $updated = @(Set-RefundItemDisposition $projectRoot $OrderNo $GoodsCode $RefundDisposition $Note ([string]$matched[0].record_id))
         $orderRows = Get-SheetRows '订单汇总' 'A2:Q2001'
         $orderMatch = @($orderRows | Where-Object { (Get-CellValue $_ 2) -eq $OrderNo })
         $orderDate = if ($orderMatch.Count -eq 1) { Convert-ToDateValue (Get-CellValue $orderMatch[0] 0) } else { $null }

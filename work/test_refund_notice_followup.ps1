@@ -88,6 +88,39 @@ try {
     Check ((Find-RecentRefundRejectionNotice $owned $dailyOnly.order_no $now).observation.order_no -eq $dailyOnly.order_no) 'Explicit daily-report reply was not found'
     Check ($dailyOnly.order_no -notin (Find-RecentRefundRejectionNotice $owned '' $now).order_numbers) 'Daily report was bound to a bare reply'
 
+    $returnFn = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-RefundReturnReply'},$true)
+    Invoke-Expression $returnFn.Extent.Text
+    $return1 = [pscustomobject]@{order_no=$first.order_no;record_id=$first.record_id;goods_code='kw1001';product_id='990001';quantity=1;sent_at=$now.AddMinutes(-8).ToString('o');message_id='parent-1'}
+    $return1 | Add-Member key (Get-RefundReturnNoticeKey $return1)
+    $return2 = $return1.PSObject.Copy()
+    $return2.record_id = $second.record_id; $return2.key = Get-RefundReturnNoticeKey $return2; $return2.message_id = 'parent-2'
+    $liveItem = [pscustomobject]@{goods_code='kw1001';product_id='990001';quantity=1;disposition='pending'}
+    $live1 = [pscustomobject]@{order_no=$first.order_no;record_id=$first.record_id;items=@($liveItem)}
+    $live2 = [pscustomobject]@{order_no=$second.order_no;record_id=$second.record_id;items=@($liveItem.PSObject.Copy())}
+    $ProjectRoot = $root
+    function Read-RefundReturnNotices { $script:noticeFixtures }
+    function Get-RefundEvents { $script:returnFixtures }
+    function Test-FinanceCommittedEvent { $false }
+    function Invoke-PetstarEvent($Arguments) { $script:returnArgs = $Arguments; [pscustomobject]@{ok=$true} }
+    $script:noticeFixtures = @($return1,$return2)
+    $script:returnFixtures = @($live1,$live2)
+    $script:returnArgs = $null
+    $returnEvent = [pscustomobject]@{message_id='return-event';create_time=[string]$now.ToUnixTimeMilliseconds();parent_id='';root_id=''}
+    Check (-not (Get-RefundReturnReplyIntent '收到货了')) 'Receipt was treated as quality confirmation'
+    Check (Invoke-RefundReturnReply $returnEvent 'test-owner' '可售入库') 'Ambiguous reply must stay in deterministic route'
+    Check (-not $script:returnArgs -and $script:replyText -match '处理码') 'Two cases on the same order triggered a write'
+    $returnEvent.parent_id='parent-2'
+    Check (Invoke-RefundReturnReply $returnEvent 'test-owner' '退回报损') 'Quoted reply failed'
+    Check ($script:returnArgs -contains $second.record_id -and $script:returnArgs -contains 'returned_damaged') 'Wrong quoted case or disposition'
+    $returnEvent.parent_id=''
+    $script:returnArgs=$null
+    $liveItem.quantity=2
+    Check (Invoke-RefundReturnReply $returnEvent 'test-owner' "AF-$($return1.key) 可售入库") 'Changed quantity reply was not handled'
+    Check (-not $script:returnArgs) 'An old notice authorized a changed quantity'
+    $liveItem.quantity=1
+    Check (Invoke-RefundReturnReply $returnEvent 'test-owner' "AF-$($return1.key) 可售入库") 'Explicit case code was not handled'
+    Check ($script:returnArgs -contains $first.record_id -and $script:returnArgs -contains 'returned_restocked' -and $script:returnArgs -contains '--refund-expected-quantity') 'Case or quantity was not bound at execution'
+
     [pscustomobject]@{ok=$true;cases=$script:cases;business_writes=0;real_messages=0} | ConvertTo-Json -Compress
 } finally {
     foreach ($name in @('last_run.json','sync_runs.ndjson','refund_notice_acknowledgements.json')) {

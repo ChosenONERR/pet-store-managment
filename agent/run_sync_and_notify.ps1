@@ -1047,7 +1047,7 @@ function Send-FeishuMessage([string]$Text, $Card, [string]$IdempotencyKey) {
     $result = $raw | ConvertFrom-Json
     if (-not $result.ok) { throw "飞书私聊发送失败：$($result.error.message)" }
     $messageFormat = if ($null -eq $Card) { 'text' } else { 'text-fallback' }
-    return [pscustomobject]@{ sent = $true; dry_run = $false; format = $messageFormat; card_error = $cardError }
+    return [pscustomobject]@{ sent = $true; dry_run = $false; format = $messageFormat; card_error = $cardError; message_id = [string]$result.data.message_id }
 }
 
 function Format-Money($Value) {
@@ -1630,20 +1630,30 @@ try {
                 }
             }
             foreach ($pendingRefund in @($orderResult.pending_refund_details)) {
-                $syncWarnings.Add("退款待确认：订单 $($pendingRefund.order_no)｜$($pendingRefund.goods_code)×$($pendingRefund.quantity)｜顾客退款 ¥$($pendingRefund.refund_amount)；收入已扣减，货物成本暂保留。请告诉经营管家商品是‘已退回入库’、‘未退货’还是‘退回报损’。")
+                if (-not (Get-RefundReturnNoticeKey $pendingRefund)) {
+                    $syncWarnings.Add("退款识别待核对：订单 $($pendingRefund.order_no)（售后 $($pendingRefund.record_id)）商品或数量无法唯一定位，成本保留，不能自动入库。")
+                }
             }
+            foreach ($case in @($orderResult.refund_finance_pending | Where-Object { $_ })) {
+                $operationalDegraded = $true
+                $syncWarnings.Add("退款识别待核对：订单 $($case.order_no)（售后 $($case.record_id)）平台已完成退款，商家实际冲回待核对；本次未按顾客退款金额新增扣款，系统会继续复查。")
+            }
+            $refundNoticeAcknowledgements = @()
+            try { $refundNoticeAcknowledgements = @(Read-RefundNoticeAcknowledgements $stateRoot) }
+            catch { $syncWarnings.Add('退款提醒回执暂时读取失败；平台退款继续复查，未按回执隐藏任何提醒。') }
             foreach ($refundObservation in @($orderResult.refund_observation_details)) {
                 if (Test-ResolvedCancelledRefundObservation $refundObservation) { continue }
+                if (Test-AcknowledgedRefundRejection $refundObservation $refundNoticeAcknowledgements) { continue }
                 $dailyLabel = if ($refundObservation.daily_order_no) { "美团$($refundObservation.daily_order_no)号单" } else { "订单 $($refundObservation.order_no)" }
                 $statusText = if ($refundObservation.status_text) { [string]$refundObservation.status_text } else { '平台未返回可识别状态文字' }
                 if (Get-RefundRejectionNoticeKey $refundObservation) {
                     $replyHint = if ($Silent) { '直接回复「处理好了，没有退款」' } else { '带上完整订单号回复「处理好了，没有退款」' }
                     $syncWarnings.Add("退款驳回待确认：$dailyLabel（$($refundObservation.order_no)）平台显示商家已驳回，未发现已完成退款，账上不扣。如果已经和客户协商好、确实未退款，$replyHint。")
                 } elseif ([string]$refundObservation.state -eq 'pending') {
-                    $syncWarnings.Add("退款状态观察：$dailyLabel（$($refundObservation.order_no)）还在处理中，账上未改；暂不用操作，系统会继续复查。平台状态：$statusText。")
+                    $syncWarnings.Add("退款状态观察：$dailyLabel（$($refundObservation.order_no)）售后 $($refundObservation.record_id) 还在处理中，未按这条申请扣款；暂不用操作，系统会继续复查。平台状态：$statusText。")
                 } else {
                     $operationalDegraded = $true
-                    $syncWarnings.Add("退款识别待核对：$dailyLabel（$($refundObservation.order_no)）平台显示「$statusText」，账上尚未扣这笔退款。请核对美团售后详情的最终状态和实际退款金额。")
+                    $syncWarnings.Add("退款识别待核对：$dailyLabel（$($refundObservation.order_no)）售后 $($refundObservation.record_id) 显示「$statusText」，证据不足，本次未按这条观察结果改账；系统将继续核对。")
                 }
             }
         }
@@ -1658,12 +1668,8 @@ try {
                     $nightRecoveryRequired = $true
                     $operationalDegraded = $true
                     $syncWarnings.Add("库存导出未取得新文件，已使用最近一次有效文件；补货清单可能不是零点实时库存。")
-            $refundNoticeAcknowledgements = @()
-            try { $refundNoticeAcknowledgements = @(Read-RefundNoticeAcknowledgements $stateRoot) }
-            catch { $syncWarnings.Add('退款提醒回执暂时读取失败；平台退款继续复查，未按回执隐藏任何提醒。') }
                 }
             } catch {
-                if (Test-AcknowledgedRefundRejection $refundObservation $refundNoticeAcknowledgements) { continue }
                 # 无法证明失败发生在任何写入之前，因此禁止带着可能的半成品继续提交日结。
                 # 准确性优先于“勉强发出一份旧库存日结”。外层事务会恢复全部已写范围。
                 throw
@@ -1872,12 +1878,38 @@ try {
         $giftAlertResult = $alertStage.value
     }
     $refundAlertResult = $null
+    $refundReturnAlerts = @()
+    if ($null -ne $orderResult -and -not $DryRun) {
+        $sentReturns = @{}
+        foreach ($notice in @(Read-RefundReturnNotices $stateRoot)) { $sentReturns[$notice.key] = $true }
+        $unambiguousReturns = @($orderResult.pending_refund_details | Where-Object { Get-RefundReturnNoticeKey $_ } |
+            Group-Object { "$($_.order_no)|$($_.record_id)|$($_.goods_code)" } | Where-Object Count -eq 1 | ForEach-Object { $_.Group[0] })
+        $refundReturnAlerts = @(foreach ($item in @($unambiguousReturns | Where-Object { -not $sentReturns.ContainsKey((Get-RefundReturnNoticeKey $_)) } | Select-Object -First 4)) {
+            $returnKey = Get-RefundReturnNoticeKey $item
+            $receivedText = if ($item.return_state -eq 'received') { '美团已显示商家收货。' } else { '' }
+            $choicesText = if ($item.return_state -eq 'received') { '「可售入库」或「退回报损」' } else { '「可售入库」「退回报损」或「未退货」' }
+            $note = "↩️ 退货处置｜订单 $($item.order_no)｜$($item.goods_code)×$($item.quantity)`n$receivedText 请回复$choicesText，回复后直接登记，不需要再确认。多笔时请引用本条，或加上处理码 AF-$returnKey。"
+            $stage = Invoke-WithRetry 'refund_return_notice' { Send-FeishuMessage $note $null "petstar-return-$returnKey" } 2
+            Save-RefundReturnNotice $stateRoot $item $stage.value
+            [pscustomobject]@{key=$returnKey;order_no=$item.order_no;record_id=$item.record_id;sent=$stage.value.sent}
+        })
+    }
     $refundAlerts = @($syncWarnings | Where-Object { $_ -match '^退款(?:驳回待确认|状态观察|识别待核对|待确认)：' })
     if ($Silent -and $refundAlerts.Count -gt 0) {
-        $refundAlertText = "↩️ 退款/退货状态需要关注`n" + ($refundAlerts -join "`n")
-        $refundAlertKey = "petstar-refund-alert-$($Date.ToString('yyyyMMdd'))-$(Get-TextFingerprint ($refundAlerts -join '|'))"
-        $alertStage = Invoke-WithRetry 'refund_observation_alert' { Send-FeishuMessage $refundAlertText $null $refundAlertKey } 2
-        $refundAlertResult = $alertStage.value
+        $receiptPath = Join-Path $stateRoot 'refund_observation_receipts.json'
+        $seen = @()
+        if (Test-Path -LiteralPath $receiptPath) { $seen = @((Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json).keys) }
+        $newWarnings = @($refundAlerts | Select-Object -Unique | Where-Object { (Get-TextFingerprint $_) -notin $seen } | Select-Object -First 12)
+        if ($newWarnings.Count) {
+            $refundAlertText = "↩️ 退款状态更新`n" + ($newWarnings -join "`n")
+            $refundAlertKey = "petstar-refund-$(Get-TextFingerprint ($newWarnings -join '|'))"
+            $alertStage = Invoke-WithRetry 'refund_observation_alert' { Send-FeishuMessage $refundAlertText $null $refundAlertKey } 2
+            $refundAlertResult = $alertStage.value
+            if ($refundAlertResult.sent -and -not $refundAlertResult.dry_run) {
+                $seen += @($newWarnings | ForEach-Object { Get-TextFingerprint $_ })
+                Write-FinanceJournalAtomically $receiptPath (@{keys=$seen} | ConvertTo-Json -Compress)
+            }
+        }
     }
     $deliveryAlertResult = $null
     $deliveryConflictsToSend = @()
@@ -1898,9 +1930,6 @@ try {
         $alertStage = Invoke-WithRetry 'delivery_fee_alert' { Send-FeishuMessage $deliveryAlertText $null $deliveryAlertKey } 2
         $deliveryAlertResult = $alertStage.value
         if ($deliveryConflictsToSend.Count -gt 0) {
-        if ($refundAlerts.Count -gt 1 -and @($refundAlerts | Where-Object { $_ -match '^退款驳回待确认：' }).Count) {
-            $refundAlertText += "`n如果要确认其中一单未退款，请先写完整订单号，再写「处理好了，没有退款」。"
-        }
             try { Save-DeliveryAlertReceipts $deliveryAlertReceiptsPath $deliveryReceipts $deliveryConflictsToSend $deliveryAlertResult }
             catch { $deliveryReceiptsError = '配送费提醒已发送，但未保存去重记录；未影响账目' }
         }
@@ -1956,6 +1985,7 @@ try {
         pending_gift_reconciliation = $giftReconcileResult
         pending_gift_alert = $giftAlertResult
         refund_observation_alert = $refundAlertResult
+        refund_return_alerts = $refundReturnAlerts
         promotion_capture = if ($null -ne $promotionCapture) { [ordered]@{ok=$true;date=$promotionCapture.date;amount=$promotionCapture.amount} } elseif ($promotionCaptureError) { [ordered]@{ok=$false;date=$dateText;error=$promotionCaptureError;order_sync_continued=$true} } else { $null }
         cost_snapshot_rebuild = $costResult
         daily_ledger_sync = $ledgerResult

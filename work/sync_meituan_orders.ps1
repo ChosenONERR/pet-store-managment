@@ -530,7 +530,37 @@ for ($rowIndex = 0; $rowIndex -lt $existingSummaryRows.Count; $rowIndex++) {
 
 # 退款信息来自美团订单卡片里的独立售后区。先以售后记录号持久化，后续每次同步都按绝对值重建，
 # 而不是在现有金额上反复相减，因此重试、跨小时同步和事务回滚都不会重复扣账。
-$refundMerge = Merge-RefundDiscoveries $projectRoot @($extract.orders)
+$existingRefunds = @(Get-RefundEvents $projectRoot)
+$financeCandidates = @(foreach ($o in @($extract.orders | Sort-Object orderNo)) {
+    $candidate = Get-RefundFinanceCandidate $o
+    if (-not $candidate) { continue }
+    $previous = @($existingRefunds | Where-Object { $_.order_no -ceq $o.orderNo })
+    if (@($previous | Where-Object { [string]$_.record_id -cne [string]$candidate.recordId -or (Test-VerifiedRefundMerchantSettlement $_) }).Count) { continue }
+    [pscustomobject]@{orderNo=$o.orderNo;orderDate=$o.orderDate;dailyOrderNo=$o.dailyOrderNo;order=$o;candidate=$candidate}
+})
+$financeTargets = @()
+if ($financeCandidates.Count) {
+    # Rotate across unresolved orders so a hard-to-verify order never blocks later ones.
+    $offset = ([int]([datetime]::Now - [datetime]'2026-01-01').TotalHours * 2) % $financeCandidates.Count
+    $financeTargets = @(for($i=0;$i -lt [math]::Min(2,$financeCandidates.Count);$i++){
+        $financeCandidates[($offset+$i) % $financeCandidates.Count]
+    })
+    try {
+        $query = ConvertTo-Json -InputObject @($financeTargets | Select-Object orderNo,orderDate,dailyOrderNo) -Compress
+        $read = $query | & node (Join-Path $WorkRoot 'meituan_refund_finance.mjs') 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            $evidence = @(($read -join "`n") | ConvertFrom-Json)
+            foreach ($target in $financeTargets) {
+                $known = @($evidence | Where-Object { $_.orderNo -ceq $target.orderNo -and $_.evidence })
+                if ($known.Count -eq 1) { $null = Add-VerifiedFinanceToOrderRefund $target.order $target.candidate $known[0].evidence }
+            }
+        }
+    } catch { }
+}
+if (@($extract.orders | Where-Object { @($_.refunds).Count -or @($_.refundObservations).Count }).Count) {
+    Register-FinanceRefundStateBeforeImage $script:financeTransaction
+}
+$refundMerge = Merge-RefundDiscoveries $projectRoot @($extract.orders) -RequireMerchantSettlement
 $refundAccountingByOrder = @{}
 foreach ($order in @($extract.orders)) {
     $refundAccountingByOrder[[string]$order.orderNo] = Get-RefundAccountingSummary $projectRoot ([string]$order.orderNo)
@@ -575,13 +605,16 @@ foreach ($order in @($extract.orders)) {
     $refundStatus = [string]$order.status
     $refundNoteParts = @()
     if ($refundEvents.Count -gt 0) {
+        $pendingMerchantFinance = @($refundEvents | Where-Object { $_.PSObject.Properties['merchant_finance_pending'] -and $_.merchant_finance_pending }).Count -gt 0
         $baseExpectedIncome = @($refundEvents | Where-Object { $null -ne $_.base_expected_income } | Select-Object -First 1)
         if ($baseExpectedIncome.Count -gt 0) {
             $effectiveExpectedIncome = [math]::Max([double]0.0, [double][math]::Round(([double]$baseExpectedIncome[0].base_expected_income - [double]$refundAccounting.income_adjustment),2))
         } elseif ($null -ne $effectiveExpectedIncome) {
             $effectiveExpectedIncome = [math]::Max([double]0.0, [double][math]::Round(([double]$effectiveExpectedIncome - [double]$refundAccounting.income_adjustment),2))
         }
-        $refundStatus = if ($null -ne $effectiveExpectedIncome -and [double]$effectiveExpectedIncome -le 0.004999) {
+        $refundStatus = if ($pendingMerchantFinance) {
+            '已完成（退款结算待核对）'
+        } elseif ($null -ne $effectiveExpectedIncome -and [double]$effectiveExpectedIncome -le 0.004999) {
             '已完成（全额退款）'
         } else {
             '已完成（部分退款）'
@@ -596,7 +629,7 @@ foreach ($order in @($extract.orders)) {
                 }
                 "$($_.goods_code)×$($_.quantity) $dispositionText"
             }) -join '、'
-            $merchantText = if (Test-VerifiedRefundMerchantSettlement $event) { "；商家冲回¥$([double]$event.income_adjustment)（财务已核对）" } else { '' }
+            $merchantText = if (Test-VerifiedRefundMerchantSettlement $event) { "；商家冲回¥$([double]$event.income_adjustment)（财务已核对）" } elseif ($event.PSObject.Properties['merchant_finance_pending'] -and $event.merchant_finance_pending) { '；商家实际冲回待核对' } else { '' }
             $refundNoteParts += "退款补偿[$($event.record_id)]：顾客退款¥$([double]$event.customer_refund_amount)$merchantText；$itemText"
         }
     }
@@ -949,10 +982,25 @@ foreach ($target in $verifyTargets) {
     if ($verify.data.status -ne 'success') { throw "公式存在错误：$($target.Sheet)" }
 }
 
+$activeRefundEvents = @($refundMerge.state.events | Where-Object { -not (Test-VoidedRefundEvent $_) })
+$voidedRefundEvents = @($refundMerge.state.events | Where-Object { Test-VoidedRefundEvent $_ })
 $refundObservationDetails = @($extract.orders | ForEach-Object {
     $order = $_
     $accountedOrder = $summaryById[[string]$order.orderNo]
-    foreach ($observation in @($order.refundObservations)) {
+    $voidedRecordIds = @($voidedRefundEvents | Where-Object { [string]$_.order_no -ceq [string]$order.orderNo } | ForEach-Object { [string]$_.record_id })
+    $observations = @($order.refundObservations) + @($order.refunds | Where-Object { [string]$_.recordId -in $voidedRecordIds })
+    foreach ($observation in $observations) {
+        $knownVoided = [string]$observation.recordId -in $voidedRecordIds
+        if ($observation.state -eq 'pending' -and $observation.returnState -eq 'received' -and
+            @($activeRefundEvents | Where-Object { $_.order_no -ceq $order.orderNo -and [string]$_.record_id -ceq [string]$observation.recordId -and
+                (Test-VerifiedRefundMerchantSettlement $_) }).Count -eq 1) { continue }
+        if ($knownVoided -and [string]$observation.statusText -ceq '顾客取消退货申请' -and
+            [string]$observation.state -in @('unknown','closed')) { continue }
+        if ($observation.state -eq 'closed' -and $observation.closureKind -eq 'cancelled') {
+            if ($knownVoided -or -not @($activeRefundEvents | Where-Object {
+                $_.order_no -ceq $order.orderNo -and [string]$_.record_id -ceq [string]$observation.recordId
+            }).Count) { continue }
+        }
         [pscustomobject]@{
             order_no = [string]$order.orderNo
             daily_order_no = $order.dailyOrderNo
@@ -984,11 +1032,13 @@ $finalResult = [pscustomobject]@{
     intervention_issues = @($interventionIssues)
     total_orders_in_workbook = $summaryRecords.Count
     total_items_in_workbook = $itemRecords.Count
-    completed_refunds = @($refundMerge.state.events | Where-Object { [string]$_.order_date -ge $StartDate -and [string]$_.order_date -le $EndDate }).Count
+    completed_refunds = @($activeRefundEvents | Where-Object { [string]$_.order_date -ge $StartDate -and [string]$_.order_date -le $EndDate }).Count
     newly_detected_refunds = @($refundMerge.newly_detected).Count
-    pending_refund_items = @($refundMerge.state.events | ForEach-Object { @($_.items) } | Where-Object { $_.disposition -eq 'pending' }).Count
+    pending_refund_items = @($activeRefundEvents | ForEach-Object { @($_.items) } | Where-Object { $_.disposition -eq 'pending' }).Count
     refund_observation_count = $refundObservationDetails.Count
     refund_observation_details = $refundObservationDetails
+    refund_finance_pending = @($activeRefundEvents | Where-Object { [string]$_.order_no -in $extractedOrderNos -and
+        $_.PSObject.Properties['merchant_finance_pending'] -and $_.merchant_finance_pending } | Select-Object order_no,record_id)
     data_changed = [bool]$dataChanged
     writes_skipped = -not [bool]$dataChanged
     change_details = [ordered]@{summary=[bool]$summaryChanged;items=[bool]$itemsChanged;interventions=[bool]$interventionsChanged;initialize_forced=[bool]$Initialize}
@@ -997,13 +1047,13 @@ $finalResult = [pscustomobject]@{
     affected_dates = @($affectedDates | Sort-Object)
     new_item_order_nos = @($newItemOrderNumbers | Sort-Object)
     refund_orders = @($extract.orders | Where-Object { @($_.refunds).Count -gt 0 } | ForEach-Object { [string]$_.orderNo })
-    pending_refund_details = @($refundMerge.state.events | Where-Object { [string]$_.order_no -in $extractedOrderNos } | ForEach-Object {
+    pending_refund_details = @($activeRefundEvents | Where-Object { [string]$_.order_no -in $extractedOrderNos } | ForEach-Object {
         $event = $_
         @($event.items | Where-Object { $_.disposition -eq 'pending' } | ForEach-Object {
-            [pscustomobject]@{order_no=$event.order_no;record_id=$event.record_id;refund_amount=$event.customer_refund_amount;goods_code=$_.goods_code;title=$_.title;quantity=$_.quantity}
+            [pscustomobject]@{order_no=$event.order_no;record_id=$event.record_id;refund_amount=$event.customer_refund_amount;goods_code=$_.goods_code;title=$_.title;quantity=$_.quantity;product_id=$_.product_id;return_state=$(if ($event.PSObject.Properties['return_state']) { $event.return_state } else { 'unknown' })}
         })
     })
-    applied_refund_details = @($refundMerge.state.events | Where-Object { [string]$_.order_no -in $extractedOrderNos } | ForEach-Object {
+    applied_refund_details = @($activeRefundEvents | Where-Object { [string]$_.order_no -in $extractedOrderNos } | ForEach-Object {
         $event = $_
         @($event.items | Where-Object { $_.disposition -ne 'pending' } | ForEach-Object {
             [pscustomobject]@{order_no=$event.order_no;record_id=$event.record_id;refund_amount=$event.customer_refund_amount;goods_code=$_.goods_code;title=$_.title;quantity=$_.quantity;disposition=$_.disposition}

@@ -97,7 +97,19 @@ try {
     Complete-FinanceTransaction $recovered
     Close-FinanceTransaction $recovered
 
-    [ordered]@{ok=$true;rollback='clear-then-restored';real_column_coordinates='A-B-supported';live_one_row_shape='preserved';nested_context='parent-preserved';commit='event-after-commit';stale_recovery='before-new-write';rollback_pending='blocks-and-recovers';global_lock='single-mutation-path'} | ConvertTo-Json -Compress
+    $refundFile = Join-Path $stateRoot 'refund_adjustments.json'
+    $refundBefore = '{"version":1,"events":[{"record_id":"previous"}]}'
+    $refundChanged = '{"version":1,"events":[{"record_id":"temporary"}]}'
+    [IO.File]::WriteAllText($refundFile,$refundBefore)
+    $refundTx = New-FinanceTransaction $stateRoot 'refund-local-test' 'refund-local-test'
+    Register-FinanceRefundStateBeforeImage $refundTx
+    [IO.File]::WriteAllText($refundFile,$refundChanged)
+    Register-FinanceRefundStateBeforeImage $refundTx
+    $refundRollback = Invoke-FinanceTransactionRollback $refundTx @{source='source'} $fakeCli 'refund failure'
+    if (-not $refundRollback.ok -or [IO.File]::ReadAllText($refundFile) -cne $refundBefore -or
+        (Read-FinanceTransactionJournal $refundTx.path).PSObject.Properties['refund_state_before']) { throw 'Local refund state not restored and compacted' }
+    Close-FinanceTransaction $refundTx
+    [ordered]@{ok=$true;rollback='clear-then-restored';real_column_coordinates='A-B-supported';live_one_row_shape='preserved';nested_context='parent-preserved';commit='event-after-commit';stale_recovery='before-new-write';rollback_pending='blocks-and-recovers';local_refund_state='rollback-with-ledger';global_lock='single-mutation-path'} | ConvertTo-Json -Compress
 } finally {
     Remove-Item Env:PETSTAR_FAKE_LARK_STATE -ErrorAction SilentlyContinue
     Remove-Item Env:PETSTAR_FAKE_LARK_FAIL_BATCH -ErrorAction SilentlyContinue

@@ -232,7 +232,7 @@ export async function openPetstarMerchantTab(targetUrl, options = {}) {
       (item) => item.type === 'page' && item.browserContextId === resolved.browserContextId,
     );
     try {
-      const existing = await useExistingBoundMerchantPage(boundPages, targetUrl, storeMarker, timeoutMs);
+      const existing = options.newTabOnly ? null : await useExistingBoundMerchantPage(boundPages, targetUrl, storeMarker, timeoutMs);
       if (existing) {
         await closeTarget(resolved.probeTarget?.targetId);
         return existing;
@@ -243,6 +243,8 @@ export async function openPetstarMerchantTab(targetUrl, options = {}) {
       throw error;
     }
   }
+
+  if (options.newTabOnly) throw new Error('MEITUAN_STORE_CONTEXT_REQUIRED: 财务核对需要已绑定的店铺浏览器资料');
 
   // Compatibility path for a new machine before the owner explicitly binds a
   // Chrome profile. It never accepts a page unless the expected store name is

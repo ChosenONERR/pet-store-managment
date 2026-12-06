@@ -93,7 +93,7 @@ function ConvertTo-CompactedFinanceTransactionJournal($Journal, [string]$FinalSt
     }
     $result = [ordered]@{}
     foreach ($property in $Journal.PSObject.Properties) {
-        if ($property.Name -in @('entries','entry_count','entry_manifest','committed_at','rolled_back_at')) { continue }
+        if ($property.Name -in @('entries','entry_count','entry_manifest','committed_at','rolled_back_at','refund_state_before')) { continue }
         $result[$property.Name] = $property.Value
     }
     $now = [datetime]::Now.ToString('o')
@@ -340,6 +340,18 @@ function Register-FinanceRangeBeforeImage(
     }
 }
 
+function Register-FinanceRefundStateBeforeImage($Context) {
+    $refundBeforeImagePath = Join-Path $Context.state_root 'refund_adjustments.json'
+    $null = Update-FinanceTransactionJournal $Context.path {
+        param($journal)
+        if (-not $journal.PSObject.Properties['refund_state_before']) {
+            $before = if ([IO.File]::Exists($refundBeforeImagePath)) { [IO.File]::ReadAllText($refundBeforeImagePath,[Text.Encoding]::UTF8) } else { '{"version":1,"updated_at":null,"events":[]}' }
+            $journal | Add-Member -NotePropertyName refund_state_before -NotePropertyValue $before
+        }
+        return $journal
+    }
+}
+
 function Register-FinanceProcessedEvent($Context, [string]$EventId, [string]$EventAction, [string]$Reference) {
     if ($null -eq $Context -or -not $EventId) { return }
     $null = Update-FinanceTransactionJournal $Context.path {
@@ -445,6 +457,9 @@ function Invoke-FinanceTransactionRollback(
                 $restoredChunks++
             }
             $restored++
+        }
+        if ($journal.PSObject.Properties['refund_state_before']) {
+            Write-FinanceJournalAtomically (Join-Path $Context.state_root 'refund_adjustments.json') ([string]$journal.refund_state_before)
         }
         $eventIds = @($journal.processed_event_ids | Where-Object { $_ })
         $eventLogPath = Join-Path $Context.state_root 'processed_events.ndjson'

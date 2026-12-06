@@ -122,3 +122,66 @@ function Find-RecentRefundRejectionNotice([string]$StateRoot, [string]$OrderNo =
     $selected = if ($orderNumbers.Count -eq 1 -and $choices.Count -eq 1) { $choices[0] } else { $null }
     return [pscustomobject]@{observation=$selected;order_numbers=$orderNumbers;candidate_count=$choices.Count}
 }
+
+function Get-RefundReturnNoticeKey($Item) {
+    $quantity = 0.0
+    if (-not $Item -or [string]$Item.order_no -notmatch '^\d{18,20}$' -or
+        [string]$Item.record_id -notmatch '^[A-Za-z0-9_.:-]{1,120}$' -or
+        [string]$Item.goods_code -notmatch '^(?:kw|csx)\d+$' -or [string]$Item.product_id -notmatch '^\d{5,30}$' -or
+        -not [double]::TryParse([string]$Item.quantity,[ref]$quantity) -or $quantity -le 0 -or [double]::IsInfinity($quantity) -or [double]::IsNaN($quantity)) { return $null }
+    $text = "$($Item.order_no)|$($Item.record_id)|$(([string]$Item.goods_code).ToLowerInvariant())|$($Item.product_id)|$($quantity.ToString('R',[Globalization.CultureInfo]::InvariantCulture))"
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($text))).Replace('-','').Substring(0,20)) }
+    finally { $sha.Dispose() }
+}
+
+function Read-RefundReturnNotices([string]$StateRoot) {
+    $root = Join-Path $StateRoot 'refund_return_notices'
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
+    return @(foreach ($file in Get-ChildItem -LiteralPath $root -File -Filter '*.json') {
+        $notice = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($notice.key -cne $file.BaseName -or (Get-RefundReturnNoticeKey $notice) -cne $notice.key) { throw '退货提醒回执损坏' }
+        $notice
+    })
+}
+
+function Save-RefundReturnNotice([string]$StateRoot, $Item, $Receipt) {
+    $key = Get-RefundReturnNoticeKey $Item
+    if (-not $key -or -not $Receipt.sent -or $Receipt.dry_run) { return }
+    $path = Join-Path (Join-Path $StateRoot 'refund_return_notices') "$key.json"
+    if ([IO.File]::Exists($path)) { return }
+    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+    $notice = [ordered]@{
+        key=$key; order_no=[string]$Item.order_no; record_id=[string]$Item.record_id
+        goods_code=[string]$Item.goods_code; product_id=[string]$Item.product_id; quantity=[double]$Item.quantity
+        message_id=[string]$Receipt.message_id; sent_at=[datetimeoffset]::Now.ToString('o')
+    }
+    Write-FinanceJournalAtomically $path ($notice | ConvertTo-Json -Compress)
+}
+
+function Get-RefundReturnReplyIntent([string]$Text) {
+    $match = [regex]::Match($Text.Trim(), '^(?:(?:订单(?:号)?\s*)?(?<locator>\d{18,20}|AF-[0-9A-Fa-f]{20})[\s，,:：]+)?(?<choice>可售入库|已退回入库|已放回可售库存|已经放回可售库存|退回报损|未退货|还没退货)了?[。！!\s]*$')
+    if (-not $match.Success) { return $null }
+    $disposition = switch -Regex ($match.Groups['choice'].Value) {
+        '报损' { 'returned_damaged' }
+        '未退货|还没退货' { 'refund_no_return' }
+        default { 'returned_restocked' }
+    }
+    return [pscustomobject]@{locator=$match.Groups['locator'].Value;disposition=$disposition}
+}
+
+function Find-RefundReturnReplyTarget($Notices, $ActiveEvents, [string]$Locator, [string]$ParentId, [datetimeoffset]$Now) {
+    $pending = @(foreach ($n in @($Notices)) {
+        $when = [datetimeoffset]::MinValue
+        if (-not [datetimeoffset]::TryParse([string]$n.sent_at,[ref]$when) -or $when -gt $Now) { continue }
+        if ($ParentId -and $n.message_id -cne $ParentId) { continue }
+        if ($Locator -and $Locator -ne "AF-$($n.key)" -and $Locator -cne $n.order_no) { continue }
+        $events = @($ActiveEvents | Where-Object { $_.order_no -ceq $n.order_no -and $_.record_id -ceq $n.record_id })
+        if ($events.Count -ne 1) { continue }
+        $items = @($events[0].items | Where-Object { $_.goods_code -eq $n.goods_code })
+        if ($items.Count -eq 1 -and $items[0].disposition -eq 'pending' -and [double]$items[0].quantity -eq [double]$n.quantity -and
+            [string]$items[0].product_id -ceq $n.product_id) { $n }
+    })
+    $recentOrExplicit = $pending.Count -eq 1 -and ($ParentId -or $Locator -or [datetimeoffset]$pending[0].sent_at -ge $Now.AddHours(-48))
+    return [pscustomobject]@{target=$(if ($recentOrExplicit) { $pending[0] }); choices=$pending}
+}
