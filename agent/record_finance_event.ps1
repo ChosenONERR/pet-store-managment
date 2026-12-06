@@ -343,6 +343,34 @@ function Add-ReplenishmentExpiryNote([string]$Note, [bool]$NoExpiry, [bool]$Expi
     return "$Note；$tag"
 }
 
+function Get-ReplenishmentCostStatusTransition($Row, [Nullable[double]]$BeforeQuantity, [Nullable[double]]$AfterAverage, [double]$PurchaseAmount) {
+    if ((Get-CellValue $Row $skuSchema.CostStatus.Index) -cne '缺少成本' -or
+        -not (Get-CellValue $Row $skuSchema.ProductId.Index) -or
+        $null -eq $BeforeQuantity -or $BeforeQuantity -ne 0 -or
+        $null -eq $AfterAverage -or -not ($AfterAverage -gt 0) -or [double]::IsInfinity($AfterAverage) -or
+        -not ($PurchaseAmount -gt 0) -or [double]::IsInfinity($PurchaseAmount)) { return }
+
+    $ratio = Convert-ToNullableNumber (Get-CellValue $Row $skuSchema.UnitsPerPack.Index)
+    $basis = ([string](Get-CellValue $Row $skuSchema.ConversionBasis.Index)).Trim()
+    # 自动建档也会填 1；仅接受已登记的明确换算依据，不把默认值当凭证。
+    if ($ratio -eq 1 -and $basis -in @(
+        '采购单位与美团销售单位一致',
+        '美团销售标题与本地包装数量一致，按整件销售',
+        '美团标题包含与采购包装一致的件数，按整件销售',
+        '美团标题总规格与采购包装总规格一致，按整件销售',
+        '按已核对补货记录：1袋=1个销售单位'
+    )) { return '默认整件' }
+    # 与已审计的拆零依据匹配，并确认其中的件数和主表一致。
+    if ($ratio -gt 1 -and $basis -match '^采购为[^；]+；本地含[^×；]+×([0-9]+)[^，；0-9]*，美团按单个销售$' -and
+        [double]$Matches[1] -eq $ratio) { return '已自动换算' }
+}
+
+function New-ReplenishmentCostStatusWrite([int]$RowNumber, [string]$Status) {
+    $column = $skuSchema.CostStatus.Column
+    $matrix = @(); $matrix += ,@((New-ValueCell $Status))
+    return @{shortcut='+cells-set';input=@{sheet_name='SKU成本主表';range="${column}${RowNumber}:${column}${RowNumber}";cells=$matrix}}
+}
+
 function Get-CanonicalSkuMap($Rows) {
     $rowList = @($Rows)
     $candidates = @{}
@@ -1190,7 +1218,8 @@ function Invoke-BatchSkuMaintenance([object[]]$Operations) {
         }
         $salesQuantity = [double]$quantityValue * $unitsPerPack
         $incomingUnitCost = [double]$purchaseAmountValue / $salesQuantity
-        $beforeQuantity = if ($newSku) { 0.0 } else { Convert-ToNullableNumber (Get-CellValue $cells $skuSchema.CostBookQuantity.Index) }; if ($null -eq $beforeQuantity) { $beforeQuantity = 0.0 }
+        $recordedBeforeQuantity = if (-not $newSku) { Convert-ToNullableNumber (Get-CellValue $cells $skuSchema.CostBookQuantity.Index) }
+        $beforeQuantity = if ($null -eq $recordedBeforeQuantity) { 0.0 } else { $recordedBeforeQuantity }
         $beforeAverage = if ($newSku) { $null } else { Convert-ToNullableNumber (Get-CellValue $cells $skuSchema.MovingAverageCost.Index) }
         $afterQuantity = [double]$beforeQuantity + $salesQuantity
         $beforeInventoryValue = if ($null -eq $beforeAverage) { 0.0 } else { [double]$beforeAverage * [double]$beforeQuantity }
@@ -1209,6 +1238,14 @@ function Invoke-BatchSkuMaintenance([object[]]$Operations) {
         } elseif ($mappingUpdate) {
             $cells[$skuSchema.CurrentKw.Index] = New-ValueCell $requestedKw
             $matrix = @(); $matrix += ,@((New-ValueCell $requestedKw)); $writes.Add(@{shortcut='+cells-set';input=@{sheet_name='SKU成本主表';range="A${skuRowNumber}:A${skuRowNumber}";cells=$matrix}})
+        }
+        $verifiedCostStatus = $null
+        if (-not $newSku -and -not $mappingUpdate) {
+            $verifiedCostStatus = Get-ReplenishmentCostStatusTransition $cells $recordedBeforeQuantity $afterAverage $purchaseAmountValue
+            if ($verifiedCostStatus) {
+                $cells[$skuSchema.CostStatus.Index] = New-ValueCell $verifiedCostStatus
+                $writes.Add((New-ReplenishmentCostStatusWrite $skuRowNumber $verifiedCostStatus))
+            }
         }
         $cells[$skuSchema.MovingAverageCost.Index] = New-UnitCostCell $afterAverage; $cells[$skuSchema.CostBookQuantity.Index] = New-UnitCostCell $afterQuantity; $cells[$skuSchema.LastCostUpdate.Index] = New-ValueCell (Convert-ToExcelSerial ([datetime]::Now))
         Set-WorkingRow $skuRows $skuRowNumber $cells
@@ -1229,7 +1266,7 @@ function Invoke-BatchSkuMaintenance([object[]]$Operations) {
         $matrix=@();$matrix+=,$rowCells;$writes.Add(@{shortcut='+cells-set';input=@{sheet_name='补货记录';range="A${rowNumber}:T${rowNumber}";cells=$matrix}})
         $expectedSku[[string]$skuRowNumber]=[pscustomobject]@{baseline=Convert-ToNullableNumber (Get-CellValue $cells $skuSchema.BaselineUnitCost.Index);moving=$afterAverage;quantity=$afterQuantity;status=Get-CellValue $cells $skuSchema.CostStatus.Index}
         $expectedReplenishment[[string]$rowNumber]=[pscustomobject]@{goods_code=$displayCode;quantity=[double]$quantityValue;purchase_amount=[double]$purchaseAmountValue;batch_id=$batchId;after_quantity=$afterQuantity;after_average=$afterAverage;expiry_date=$expiry;expiry_note=$(if($noExpiryValue -or $expiryPendingValue){$noteValue})};$null=$formulaRows.Add($rowNumber)
-        $results.Add([pscustomobject]@{row=$rowNumber;sku_master_row=$skuRowNumber;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=[double]$quantityValue;sales_unit_quantity=$salesQuantity;purchase_amount=[double]$purchaseAmountValue;payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;production_date=$(if($productionDateValue){$productionDateValue.ToString('yyyy-MM-dd')}else{$null});expiry_date=$(if($expiry){$expiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSku){$(if($DryRun){'will_create_pending_profile'}else{'created_pending_profile'})}elseif($mappingUpdate){$(if($DryRun){'will_attach_kw_by_csx'}else{'attached_kw_by_csx'})}elseif($duplicateResolutionRows.Count-gt0){'matched_unique_active_platform_sku'}else{'matched'});duplicate_rows_ignored=@($duplicateResolutionRows|Sort-Object);affected_tables=@('补货记录','SKU成本主表');remote_replay=$false})
+        $results.Add([pscustomobject]@{row=$rowNumber;sku_master_row=$skuRowNumber;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=[double]$quantityValue;sales_unit_quantity=$salesQuantity;purchase_amount=[double]$purchaseAmountValue;payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;cost_status_transition=$verifiedCostStatus;production_date=$(if($productionDateValue){$productionDateValue.ToString('yyyy-MM-dd')}else{$null});expiry_date=$(if($expiry){$expiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSku){$(if($DryRun){'will_create_pending_profile'}else{'created_pending_profile'})}elseif($mappingUpdate){$(if($DryRun){'will_attach_kw_by_csx'}else{'attached_kw_by_csx'})}elseif($duplicateResolutionRows.Count-gt0){'matched_unique_active_platform_sku'}else{'matched'});duplicate_rows_ignored=@($duplicateResolutionRows|Sort-Object);affected_tables=@('补货记录','SKU成本主表');remote_replay=$false})
     }
 
     if ($DryRun) {
@@ -2016,14 +2053,14 @@ switch ($Action) {
         $salesUnitQuantity = [double]$Quantity * $unitsPerPack
         $purchaseAmountValue = [double]$PurchaseAmount
         $incomingUnitCost = if ($salesUnitQuantity -gt 0) { $purchaseAmountValue / $salesUnitQuantity } else { $null }
-        $beforeQuantity = if ($newSkuPending) { 0.0 } else { Convert-ToNullableNumber (Get-CellValue $skuTarget.cells $skuSchema.CostBookQuantity.Index) }
-        if ($null -eq $beforeQuantity) { $beforeQuantity = 0.0 }
+        $recordedBeforeQuantity = if (-not $newSkuPending) { Convert-ToNullableNumber (Get-CellValue $skuTarget.cells $skuSchema.CostBookQuantity.Index) }
+        $beforeQuantity = if ($null -eq $recordedBeforeQuantity) { 0.0 } else { $recordedBeforeQuantity }
         $beforeAverage = if ($newSkuPending) { $null } else { Convert-ToNullableNumber (Get-CellValue $skuTarget.cells $skuSchema.MovingAverageCost.Index) }
         $computedExpiry = Resolve-ReplenishmentExpiry $ExpiryDate $ProductionDate $ShelfLifeValue $ShelfLifeUnit ([bool]$NoExpiry) ([bool]$ExpiryPending)
         $replenishmentNote = if ($NoExpiry -or $ExpiryPending) {
             Add-ReplenishmentExpiryNote $Note ([bool]$NoExpiry) ([bool]$ExpiryPending)
         } else { $Note }
-        $rows = Get-SheetRows '补货记录' 'A2:T1001'
+        $rows = @(Get-SheetRows '补货记录' 'A2:T1001')
         # 批次ID同时承担远端幂等键：本地进程即使在飞书写入后、事件日志落盘前崩溃，
         # 重试也会复用原行，而不是再次增加库存。
         $eventBatchId = if ($EventId) { 'EVT-' + (Get-StableEventKey $EventId) } else { $null }
@@ -2061,8 +2098,11 @@ switch ($Action) {
                 $afterAverage = ($beforeValue + $purchaseAmountValue) / $afterQuantity
             }
         }
+        $verifiedCostStatus = if (-not $newSkuPending -and -not $mappingUpdate -and $existingEventIndex -lt 0) {
+            Get-ReplenishmentCostStatusTransition $skuTarget.cells $recordedBeforeQuantity $afterAverage $purchaseAmountValue
+        }
         if ($DryRun) {
-            [ordered]@{ok=$true;dry_run=$true;action=$Action;result=[ordered]@{row=$rowNumber;sku_master_row=[int]$skuTarget.row_number;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=$quantityValue;sales_unit_quantity=$salesUnitQuantity;purchase_amount=$purchaseAmountValue;payment_date=$(if($null-ne$paymentAmountValue){$(if($null-ne$PaymentDate){([datetime]$PaymentDate).ToString('yyyy-MM-dd')}else{$Date.ToString('yyyy-MM-dd')})}else{$null});payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;production_date=$(if($ProductionDate){([datetime]$ProductionDate).ToString('yyyy-MM-dd')}else{$null});expiry_date=$(if($computedExpiry){$computedExpiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSkuPending){'will_create_pending_profile'}elseif($mappingUpdate){'will_attach_kw_by_csx'}else{'matched'});mapping_update=$mappingUpdate;affected_tables=@('补货记录','SKU成本主表');remote_replay=($existingEventIndex -ge 0)};message='预演成功，未写入飞书'} | ConvertTo-Json -Depth 8
+            [ordered]@{ok=$true;dry_run=$true;action=$Action;result=[ordered]@{row=$rowNumber;sku_master_row=[int]$skuTarget.row_number;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=$quantityValue;sales_unit_quantity=$salesUnitQuantity;purchase_amount=$purchaseAmountValue;payment_date=$(if($null-ne$paymentAmountValue){$(if($null-ne$PaymentDate){([datetime]$PaymentDate).ToString('yyyy-MM-dd')}else{$Date.ToString('yyyy-MM-dd')})}else{$null});payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;cost_status_transition=$verifiedCostStatus;production_date=$(if($ProductionDate){([datetime]$ProductionDate).ToString('yyyy-MM-dd')}else{$null});expiry_date=$(if($computedExpiry){$computedExpiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSkuPending){'will_create_pending_profile'}elseif($mappingUpdate){'will_attach_kw_by_csx'}else{'matched'});mapping_update=$mappingUpdate;affected_tables=@('补货记录','SKU成本主表');remote_replay=($existingEventIndex -ge 0)};message='预演成功，未写入飞书'} | ConvertTo-Json -Depth 8
             Complete-CurrentFinanceTransaction
             exit 0
         }
@@ -2125,11 +2165,22 @@ switch ($Action) {
             (New-UnitCostCell $afterAverage),(New-UnitCostCell $afterQuantity)
         )
         $masterUpdatedAtCells = @(); $masterUpdatedAtCells += ,@((New-ValueCell (Convert-ToExcelSerial ([datetime]::Now))))
-        Set-AtomicCellOperations @(
+        $replenishmentCostWrites = @(
             @{shortcut='+cells-set';input=@{sheet_name='补货记录';range="H${rowNumber}:K${rowNumber}";cells=$snapshotCells}},
             @{shortcut='+cells-set';input=@{sheet_name='SKU成本主表';range="$($skuSchema.MovingAverageCost.Column)$($skuTarget.row_number):$($skuSchema.CostBookQuantity.Column)$($skuTarget.row_number)";cells=$masterCostCells}},
             @{shortcut='+cells-set';input=@{sheet_name='SKU成本主表';range="$($skuSchema.LastCostUpdate.Column)$($skuTarget.row_number):$($skuSchema.LastCostUpdate.Column)$($skuTarget.row_number)";cells=$masterUpdatedAtCells}}
         )
+        if ($verifiedCostStatus) {
+            $replenishmentCostWrites += New-ReplenishmentCostStatusWrite $skuTarget.row_number $verifiedCostStatus
+        }
+        Set-AtomicCellOperations $replenishmentCostWrites
+        if ($verifiedCostStatus) {
+            $verifiedSkuRow = Get-SingleSheetRow 'SKU成本主表' "A$($skuTarget.row_number):Z$($skuTarget.row_number)"
+            if ((Get-CellValue $verifiedSkuRow $skuSchema.CostStatus.Index) -cne $verifiedCostStatus -or
+                -not (Test-NullableNumberEqual (Get-CellValue $verifiedSkuRow $skuSchema.MovingAverageCost.Index) $afterAverage)) {
+                throw "补货成本写后校验失败：SKU成本主表第 $($skuTarget.row_number) 行"
+            }
+        }
         $reference = "$GoodsCode x$quantityValue"
         if ($computedExpiry -or $NoExpiry -or $ExpiryPending) {
             $expiryCheckRow = Get-SingleSheetRow '补货记录' "A${rowNumber}:T${rowNumber}"
@@ -2139,7 +2190,7 @@ switch ($Action) {
                 throw "补货到期日写后校验失败：补货记录第 $rowNumber 行"
             }
         }
-        $writeResult = [pscustomobject]@{row=$rowNumber;sku_master_row=[int]$skuTarget.row_number;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=$quantityValue;sales_unit_quantity=$salesUnitQuantity;purchase_amount=$purchaseAmountValue;payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;batch_id=$batchId;expiry_date=$(if($computedExpiry){$computedExpiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSkuPending){'created_pending_profile'}elseif($mappingUpdate){'attached_kw_by_csx'}else{'matched'});mapping_update=$mappingUpdate;affected_tables=@('补货记录','SKU成本主表');remote_replay=($existingEventIndex -ge 0)}
+        $writeResult = [pscustomobject]@{row=$rowNumber;sku_master_row=[int]$skuTarget.row_number;goods_code=$displayCode;transition_code=$requestedCsx;product_id=$productId;package_quantity=$quantityValue;sales_unit_quantity=$salesUnitQuantity;purchase_amount=$purchaseAmountValue;payment_amount=$paymentAmountValue;unit_cost=$incomingUnitCost;before_quantity=$beforeQuantity;before_average_cost=$beforeAverage;after_quantity=$afterQuantity;after_average_cost=$afterAverage;cost_status_transition=$verifiedCostStatus;batch_id=$batchId;expiry_date=$(if($computedExpiry){$computedExpiry.ToString('yyyy-MM-dd')}else{$null});sku_status=$(if($newSkuPending){'created_pending_profile'}elseif($mappingUpdate){'attached_kw_by_csx'}else{'matched'});mapping_update=$mappingUpdate;affected_tables=@('补货记录','SKU成本主表');remote_replay=($existingEventIndex -ge 0)}
     }
     'SetSkuCost' {
         if (-not $GoodsCode -or $GoodsCode.Trim().Length -gt 100) { throw '修改成本必须提供 SKU成本主表中可唯一定位的当前货号或过渡标识' }

@@ -1038,6 +1038,7 @@ function Format-CodexExecutionReply($Operations) {
                 elseif ((Get-CodexActionValue $args 'expiry_pending') -eq $true) { $lines.Add('补货已登记；本批效期待补，日期暂留空。') }
                 $afterCostText = if ($null -eq $details.after_average_cost -or [string]$details.after_average_cost -eq '') { '待核对' } else { "¥$([math]::Round([double]$details.after_average_cost,4))" }
                 $lines.Add("SKU成本主表当前移动平均成本：$afterCostText；未重算历史订单或经营简账。")
+                if ($details.cost_status_transition) { $lines.Add("成本核对状态已更新：缺少成本 → $($details.cost_status_transition)。") }
                 if ($details.sku_status -eq 'created_pending_profile') { $lines.Add('已建立待平台同步的SKU档案。') }
                 if ($details.sku_status -eq 'attached_kw_by_csx') { $lines.Add("已按 CSX 匹配原档案并绑定当前 KW：$($details.goods_code)。") }
             }
@@ -1592,6 +1593,7 @@ function Format-ConfirmationPreview([string]$ChangeId, $Operations, [string]$Fal
                 elseif ((Get-CodexActionValue $args 'expiry_pending') -eq $true) { $lines.Add('本批效期待补，日期暂留空；已有批次效期不变。') }
                 $afterCostText = if ($null -eq $details.after_average_cost -or [string]$details.after_average_cost -eq '') { '仍待核对' } else { "¥$([math]::Round([double]$details.after_average_cost,4))" }
                 $lines.Add("SKU当前移动平均成本：$afterCostText；不会重算历史订单、收入、利润或经营简账。")
+                if ($details.cost_status_transition) { $lines.Add("确认后将更新成本核对状态：缺少成本 → $($details.cost_status_transition)。") }
                 if ($details.sku_status -eq 'will_create_pending_profile') { $lines.Add('SKU主表尚无该货号；确认后会先建立待平台同步档案。') }
                 if ($details.sku_status -eq 'will_attach_kw_by_csx') { $lines.Add("已通过 $($details.transition_code) 唯一找到 SKU主表第$($details.sku_master_row)行；确认后绑定当前KW为 $($details.goods_code)。") }
                 if ($details.sku_status -eq 'matched_unique_active_platform_sku') { $lines.Add("主表存在旧的同号档案；本次已按唯一在售商品ID定位到第$($details.sku_master_row)行，未删除或修改其他同号行。") }
