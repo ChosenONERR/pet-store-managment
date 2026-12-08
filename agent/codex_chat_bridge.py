@@ -120,6 +120,8 @@ def is_rate_limit_error(error: BaseException) -> bool:
             "exceeded retry limit",
             "responsetoomanyfailedattempts",
             "rate limit",
+            "usagelimitexceeded",
+            "you've hit your usage limit",
         )
     )
 
@@ -130,7 +132,7 @@ ACTION_GUIDE = """
 - 待办是非财务清单，明确新增/完成可直接返回上述动作，不需要财务确认预览，但禁止提前说已成功。只允许纯待办动作组；同条消息混合待办与真实记账请求时先要求分开发送且actions为空。提醒事项正文如“待办：明天补货KW1106”只生成AddTodo，绝不能生成Replenishment。表格手填完成同样有效。普通待办查询使用todos，不调用飞书原生任务，也不改订单、成本或简账。
 - AddIntervention: date, order_no, person, note
 - RemoveIntervention: order_no, note。仅当店主明确说某订单不是干预单、登记错了或要求撤销干预时使用
-- RestoreInventory: order_no, note
+- RestoreInventory: order_no, note。只把飞书「干预订单」的库存处理状态标为已恢复，不修改美团库存或商品数量。
 - ConfirmSelfDelivery: order_no, note。旧动作兼容入口，等同于把该订单配送费设为0；不代表干预订单，优先使用下面的 SetOrderDeliveryFee
 - SetExternalDeliveryFee: order_no, amount, note
 - SetOrderDeliveryFee: order_no, amount, note
@@ -167,6 +169,7 @@ sku 查询的每一行也会返回 action_code。只要查询结果提供 action
 上述撤销仅适用于明确否认旧订单的情况。仅说“是这一单”、仅给另一个订单号或更正补单人，不足以认定旧订单不是干预单；两笔都可能是干预单。此时保留旧分类，不生成 RemoveIntervention，先询问新订单是新增还是替换；店主明确“两笔都是干预单”时分别保留各自补单人，不能互相覆盖。
 自己送、自配送、商家自配、没有配送费，都表示配送费为0元。线下单默认自提配送费0并当天到账，除非店主另有说明。
 只确认已有线上订单的自配送或首次配送费为0时，使用 SetOrderDeliveryFee（order_no、amount=0、note保留自配送原意）；自配送不等于干预单，禁止据此生成 AddIntervention。执行器会核对实际订单类型，查询不到订单时必须提示先同步，不能用合成预览声称已经找到。
+店主登记干预单且明确说同一订单的库存已经由本人恢复时，按同一订单号输出 AddIntervention、明确给出的配送费动作（如有）、最后 RestoreInventory。不能只把“已恢复库存”放进备注而遗漏 RestoreInventory；库存没恢复或未明确已恢复时，不输出 RestoreInventory。这是登记已完成的飞书处理状态，不是再次恢复美团库存。
 线上订单发生私下退款、漏送退款、到店换货、实际售出商品与线上订单不同，或店主明确给出该订单最终实收时，使用 SetOrderActuals，绝不能使用 ActualReceipt。amount 填最终实际收入；items 只填最终实际交付商品，漏送、退回或没有交付的商品必须排除。用户没有明确谈配送方式或配送费时 delivery_fee 必须填 null，由执行器在确认时沿用订单当前值；只有明确到店自提、自配送或给出新配送费时才填写。店主说已手工恢复美团库存时只写进 note，绝不能再生成库存修改动作。若原订单商品和数量全部保留、仅私下加购一个新商品并明确额外付款，则 amount=原商家预计收入+额外付款，items=原商品+新增商品，不要追问金额分摊；多个新增/替换商品且无法确定售价分摊时才追问，不能猜。
 干预单不计算购买商品进货成本；自然单和线下单计算货物成本。赠品成本按登记时成本快照计入。
 生产日期加保质期可推算到期日；缺少保质期不得猜。今天、昨天、前天以 Asia/Shanghai 和消息创建时间为准。

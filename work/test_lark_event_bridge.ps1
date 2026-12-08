@@ -44,6 +44,7 @@ Invoke-Expression ("`$ProjectRoot='$escapedRoot';" + $source.Substring($start, $
 # scheduled writes so an offline test neither blocks them nor spuriously queues.
 $testFinanceBody=(Get-Command New-FinanceTransaction).Definition.Replace("'Local\PetstarFinanceMutationV2'",("'Local\PetstarFinanceMutationTest_"+$PID+"'"))
 Set-Item -Path function:New-FinanceTransaction -Value ([scriptblock]::Create($testFinanceBody))
+function Get-FinanceWorkbookTokens { return @{source='fixture-source';ledger='fixture-ledger'} }
 
 $prettySuccess = @(
     'diagnostic line'
@@ -173,6 +174,15 @@ function Invoke-PetstarCodex([string]$Text, [string]$MessageId, [string]$Mode = 
             (New-TestCodexAction 'RestoreInventory' @{order_no='3402294620217435837'})
         )
         $reply = '📝 待确认：登记干预单、确认自配送并恢复库存。'
+    } elseif ($Text -match '9900000000000000001') {
+        $actions = @(
+            (New-TestCodexAction 'AddIntervention' @{date='2026-12-08';order_no='9900000000000000001';person='姐姐';note='店主已恢复库存，不重复恢复库存。'}),
+            (New-TestCodexAction 'SetOrderDeliveryFee' @{order_no='9900000000000000001';amount=0})
+        )
+        if ($Text -notmatch '模拟漏掉库存动作') {
+            $actions += New-TestCodexAction 'RestoreInventory' @{order_no='9900000000000000001'}
+        }
+        $reply = '📝 待确认：登记干预单及其配送费和库存处理状态。'
     } elseif ($Text -match '3302310843791845601' -and $Text -match '3202310773147918261') {
         $actions = @(
             (New-TestCodexAction 'RemoveIntervention' @{order_no='3302310843791845601';note='纠正误登记的干预单'}),
@@ -239,7 +249,7 @@ function Invoke-PetstarEvent([string[]]$Arguments) {
     $result = switch ($action) {
         'AddIntervention' { [pscustomobject]@{order_no=$map.order_no;person=$map.person} }
         'RemoveIntervention' { [pscustomobject]@{row=86;order_no=$map.order_no;person='wikar';delivery_type='自配送';delivery_fee=0;inventory_state='已恢复';new_order_type='自然'} }
-        'ConfirmSelfDelivery' { [pscustomobject]@{order_no=$map.order_no;delivery_type='自配送';delivery_fee=0;total_cost=0} }
+        'ConfirmSelfDelivery' { [pscustomobject]@{order_no=$map.order_no;order_type='自然单';delivery_type='自配送';delivery_fee=0;total_cost=0} }
         'SetExternalDeliveryFee' { [pscustomobject]@{order_no=$map.order_no;delivery_type='骑手配送';delivery_fee=$amount;total_cost=$amount} }
         'RestoreInventory' { [pscustomobject]@{order_no=$map.order_no;state='已恢复'} }
         'OfflineSale' { [pscustomobject]@{daily_order_no='线下1号单';sold_goods='kw4189×1';income=5;product_cost=2.1;delivery_fee=0} }
@@ -249,7 +259,7 @@ function Invoke-PetstarEvent([string[]]$Arguments) {
         }
         'Replenishment' { [pscustomobject]@{goods_code=$map.goods_code;package_quantity=[double]$map.quantity;purchase_amount=[double]$map.purchase_amount;payment_amount=$(if($null-ne$map.payment_amount){[double]$map.payment_amount}else{$null});after_average_cost=$(if([double]$map.purchase_amount -eq 0){0}else{55});production_date=$map.production_date;expiry_date=$(if($map.expiry_date){$map.expiry_date}elseif($map.production_date -and $map.goods_code -eq 'kw1113'){'2028-02-26'}elseif($map.production_date){'2028-02-28'});sku_status=$(if($map.goods_code -eq 'kw1113'){$(if($script:previewMode){'will_create_pending_profile'}else{'created_pending_profile'})}else{'matched'})} }
         'ChangeSkuCode' { [pscustomobject]@{status='ready';old_code=$map.goods_code;new_code=$map.new_goods_code} }
-        'SetOrderDeliveryFee' { [pscustomobject]@{order_no=$map.order_no;order_type='自然单';date='2026-09-12';daily_order_no='美团2号单';old_delivery_fee=0;delivery_fee=$amount} }
+        'SetOrderDeliveryFee' { [pscustomobject]@{order_no=$map.order_no;order_type='自然单';date='2026-09-12';daily_order_no=$(if($map.order_no -eq '9900000000000000001'){'美团5号单'}else{'美团2号单'});old_delivery_fee=0;delivery_fee=$amount} }
         'SetSkuBatchDate' { [pscustomobject]@{goods_code=$map.goods_code;production_date=$map.production_date;shelf_life="$($map.shelf_life_value)$($map.shelf_life_unit)";expiry_date='2027-08-13'} }
         'SetSkuCost' {
             if ([string]$map.order_no -like 'OFF-*') {
@@ -606,7 +616,41 @@ try {
     $script:testAcks.Clear()
     $rateLimitResult = Process-EventWithLedger ($rateLimitEvent | ConvertTo-Json -Compress) 'user-1' 'test'
     $rateLimitAck = $script:testAcks -join "`n"
-    if ($rateLimitResult -ne 'failed_retryable' -or $rateLimitAck -notmatch '约 2 分钟后自动重试' -or $rateLimitAck -match '无法生成待确认预览') { throw "预览阶段限流没有转入安全重试：result=$rateLimitResult ack=$rateLimitAck" }
+    if ($rateLimitResult -ne 'failed_retryable' -or $rateLimitAck -notmatch '约 2 分钟后尝试重试' -or $rateLimitAck -match '无法生成待确认预览') { throw "预览阶段限流没有转入安全重试：result=$rateLimitResult ack=$rateLimitAck" }
+    $script:testAcks.Clear()
+    $replayedLimit = Process-EventWithLedger ($rateLimitEvent | ConvertTo-Json -Compress) 'user-1' 'replay'
+    if ($replayedLimit -ne 'failed_retryable' -or $script:testAcks.Count -ne 0) { throw '同一限流消息重放时重复发送了飞书提醒，或停止了重试' }
+
+    $missingInventoryEvent = $baseEvent.Clone(); $missingInventoryEvent.message_id='missing-inventory'
+    $missingInventoryEvent.content='9900000000000000001是干预订单，补单人是姐姐，无骑手配送费，库存已恢复（模拟漏掉库存动作）'
+    $script:testAcks.Clear()
+    $missingInventoryResult = Process-EventWithLedger ($missingInventoryEvent | ConvertTo-Json -Compress) 'user-1' 'test'
+    if ($missingInventoryResult -ne 'needs_clarification' -or (Read-PendingConfirmation) -or ($script:testAcks -join '') -notmatch '未生成可执行预览') { throw '遗漏库存处理状态的新草稿没有被拦截' }
+
+    $script:testCalls.Clear()
+    $dec8Draft = Invoke-TestMessage 'compound-dec8-intervention' '9900000000000000001是一笔干预订单，补单人是姐姐，没有骑手配送费，我已经恢复了库存'
+    $dec8Pending = Read-PendingConfirmation
+    if ($dec8Draft.ack -notmatch '配送费：美团5号单｜¥0 → ¥0｜干预单' -or $dec8Draft.ack -match '自然单' -or $dec8Draft.ack -notmatch '飞书标记为已恢复，不修改美团库存' -or $script:testCalls.Count -ne 0) { throw "组合预览与订单登记后分类不符：$($dec8Draft.ack)" }
+    $feeOperation = @($dec8Pending.operations)[1]
+    $standaloneFee = Format-ConfirmationPreview 'NATURAL' @($feeOperation) ''
+    if ($standaloneFee -notmatch '自然单') { throw '未登记为干预的独立配送费预览错误改变分类' }
+    $otherFee = $feeOperation | ConvertTo-Json -Depth 15 | ConvertFrom-Json
+    $otherFee.arguments.order_no = '9900000000000000002'
+    $otherFee.result.daily_order_no = '美团6号单'
+    $mixedPreview = Format-ConfirmationPreview 'MIXED' (@($dec8Pending.operations) + $otherFee) ''
+    if ($mixedPreview -notmatch '美团6号单｜¥0 → ¥0｜自然单') { throw '一笔干预订单污染另一笔订单的配送费预览' }
+
+    $dec8Pending.operations = @($dec8Pending.operations | Where-Object action -ne 'RestoreInventory')
+    $dec8Pending.mutation_count = 2
+    $dec8Pending.preview = '旧预览：自然单'
+    $dec8Pending.operation_signature = Get-OperationSignature $dec8Pending.operations
+    Write-PendingConfirmation $dec8Pending
+    $blockedOld = Invoke-TestMessage 'confirm-incomplete-dec8-intervention' "确认 $($dec8Pending.change_id)"
+    if ($blockedOld.ack -notmatch '不能直接执行' -or $script:testCalls.Count -ne 0 -or (Read-PendingConfirmation).change_id -ne $dec8Pending.change_id) { throw '旧草稿未安全保留，或已开始执行不完整账务' }
+    $amendedDec8 = Invoke-TestMessage 'repair-dec8-intervention' '补充：库存已经由我恢复，只更新飞书处理状态'
+    $repairedDec8 = Read-PendingConfirmation
+    if ($amendedDec8.ack -notmatch '飞书标记为已恢复' -or $repairedDec8.change_id -ne $dec8Pending.change_id -or $repairedDec8.mutation_count -ne 3 -or $script:testCalls.Count -ne 0) { throw "补齐库存状态没有重建原草稿：$($amendedDec8.ack)" }
+    $null = Clear-PendingConfirmation
 
     if (@($script:testCodexCalls | Where-Object {$_.text -match '3402294620217435837'}).Count -eq 0) { throw '干预单自然语言没有经过 Codex' }
 

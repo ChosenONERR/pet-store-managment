@@ -18,6 +18,7 @@ function Add-ProcessingReaction {return $null}
 function Remove-ProcessingReaction {}
 function Write-BridgeLog {}
 function Send-Acknowledgement {if($script:ackFails){throw 'simulated acknowledgement failure'};$script:acks++;return @{queued=$true}}
+function Send-CodexDeferredAcknowledgement { $null = Send-Acknowledgement }
 function Invoke-PetstarEvent {$script:writes++;throw 'Unexpected executor call'}
 function Process-Event {
     $script:events++;$script:lastProcessFailure=$null;$script:lastProcessRetryable=$false
@@ -50,7 +51,7 @@ Check (Test-PreviewNeedsClarification 'SKU成本主表中的货号 kw2000 重复
 Check (-not(Test-PreviewNeedsClarification '读取飞书超时：SKU成本主表中的货号 kw2000 重复出现在第 7、9 行')) 'Temporary lookup failure lost retry'
 $script:testMode='network';Check ((RunCase 'network')-eq'failed_retryable') 'Network retry lost'
 $count=$script:events;$null=RunCase 'network';Check ($script:events-eq($count+1)) 'Network retry blocked'
-$script:testMode='rate';Check ((RunCase 'rate')-eq'failed_retryable') 'Rate-limit retry lost'
+$script:testMode='rate';$ackCountBeforeRate=$script:acks;Check ((RunCase 'rate')-eq'failed_retryable' -and $script:acks-eq($ackCountBeforeRate+1)) 'Rate-limit retry or deferred acknowledgement lost'
 $script:testMode='nonretryable';Check ((RunCase 'permanent')-eq'failed_replied') 'Permanent model error retried'
 $script:testMode='success';Check ((RunCase 'new-followup')-eq'completed') 'New user message blocked'
 $script:testMode='missing';$script:ackFails=$true;Check ((RunCase 'ack-failure')-eq'failed_unreplied') 'Failed clarification delivery swallowed'

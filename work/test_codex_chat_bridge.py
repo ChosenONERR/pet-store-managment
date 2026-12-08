@@ -238,6 +238,34 @@ with tempfile.TemporaryDirectory(prefix="petstar-codex-rate-limit-") as temp_dir
 
 print("Codex rate-limit cooldown/recovery contract OK")
 
+with tempfile.TemporaryDirectory(prefix="petstar-codex-usage-limit-") as temp_dir:
+    state_root = pathlib.Path(temp_dir)
+    bridge.STATE_ROOT = state_root
+    bridge.SESSION_STATE = state_root / "state.json"
+    bridge.EVENT_CACHE = state_root / "cache.json"
+    bridge.LOCK_PATH = state_root / "bridge.lock"
+    bridge.RATE_LIMIT_STATE_PATH = state_root / "rate-limit.json"
+    usage_limit_calls: list[str] = []
+
+    def fake_usage_limited_invoke(prompt: str, session_id: str = ""):
+        usage_limit_calls.append(prompt)
+        raise RuntimeError('{"error":{"codexErrorInfo":"usageLimitExceeded"}}')
+
+    bridge.invoke_codex = fake_usage_limited_invoke
+    first = bridge.process_message("登记一笔干预单", "usage-limit-1", "preview")
+    replay = bridge.process_message("登记一笔干预单", "usage-limit-1", "preview")
+    assert not first["ok"] and first["retryable"] and first["retry_after_seconds"] > 0
+    assert not replay["ok"] and replay["retryable"] and len(usage_limit_calls) == 1
+    assert not bridge.get_cached_response("usage-limit-1", "preview"), "临时额度限制不应缓存为最终预览"
+    state = bridge.load_json(bridge.RATE_LIMIT_STATE_PATH, {})
+    state["retry_at_epoch"] = 0
+    bridge.save_json(bridge.RATE_LIMIT_STATE_PATH, state)
+    bridge.invoke_codex = fake_recovered_invoke
+    recovered_preview = bridge.process_message("登记一笔干预单", "usage-limit-1", "preview")
+    assert recovered_preview["ok"] and not bridge.RATE_LIMIT_STATE_PATH.exists()
+
+print("Codex usage-limit preview replay contract OK")
+
 
 schema = json.loads((PROJECT_ROOT / "agent" / "codex_response_schema.json").read_text(encoding="utf-8-sig"))
 assert "todos" in bridge.QUERY_DATASETS

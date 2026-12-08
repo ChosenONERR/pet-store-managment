@@ -439,11 +439,7 @@ function Invoke-CodexAndReply($Event, [string]$AuthorizedOpenId, [string]$Messag
         $script:lastProcessFailure = [string]$codexResult.error
         $script:lastProcessRetryable = $retryable
         $script:lastProcessRetryAfterSeconds = $retryAfterSeconds
-        if ($retryable) {
-            $retryAfterMinutes = [math]::Max(1,[math]::Ceiling($retryAfterSeconds / 60.0))
-            $errorReply = "Codex 当前请求较多，这条消息已安全保留。系统会在约 $retryAfterMinutes 分钟后自动重试，你不需要重发；重试成功后会正常回复，本次没有修改任何经营数据。"
-            $null = Send-Acknowledgement $AuthorizedOpenId $errorReply ([string]$Event.message_id) 'deferred'
-        } else {
+        if (-not $retryable) {
             $errorReply = '宠速星经营管家暂时无法处理这条消息。' + [Environment]::NewLine + [string]$codexResult.error
             $null = Send-Acknowledgement $AuthorizedOpenId $errorReply ([string]$Event.message_id) 'error'
         }
@@ -947,6 +943,10 @@ function Invoke-CodexAction($CodexAction, $Event, [int]$Index, [string]$Mode) {
 
 function Invoke-CodexActionsInOrder($Actions, $Event, [string]$Mode) {
     $actionList = @($Actions)
+    if ($Mode -eq 'preview' -and (Test-InterventionPlanMissingInventoryStatus $actionList)) {
+        $script:lastProcessNeedsClarification = $true
+        throw '预览没有包含已恢复库存的飞书状态登记，未生成可执行预览。请重新请求登记这笔干预单及「库存已由我恢复，只更新飞书处理状态」。'
+    }
     $operations = [Collections.Generic.List[object]]::new()
     $previewSkuCostOverrides = @{}
     $index = 0
@@ -1419,12 +1419,19 @@ function Complete-PendingConfirmation([string]$ChangeId) {
 }
 
 function Format-QueuedConfirmationReply($Draft, [int]$Position, $Active, [switch]$Existing) {
+    $previewText = [string]$Draft.preview
+    if (-not $Draft.needs_information -and @($Draft.operations | Where-Object action -eq 'AddIntervention').Count -gt 0) {
+        $previewText = Format-ConfirmationPreview ([string]$Draft.change_id) $Draft.operations $previewText
+        if (Test-InterventionPlanMissingInventoryStatus $Draft.operations) {
+            $previewText = Get-InterventionInventoryReviewReply $Draft
+        }
+    }
     if ($Position -le 1) {
-        if ($Existing) { return "这项已在待确认队列里，没有重复新增。`n`n$($Draft.preview)" }
-        return [string]$Draft.preview
+        if ($Existing) { return "这项已在待确认队列里，没有重复新增。`n`n$previewText" }
+        return $previewText
     }
     $intro = if ($Existing) { "这项已在队列第 $Position 项，没有重复新增。" } else { "已保存为第 $Position 项待确认，没有丢失。" }
-    $queuedPreview = ([string]$Draft.preview -replace '(?m)^[ \t]*回复“确认”执行；[^\r\n]*\r?\n?','').TrimEnd()
+    $queuedPreview = ($previewText -replace '(?m)^[ \t]*回复“确认”执行；[^\r\n]*\r?\n?','').TrimEnd()
     return "$intro`n`n本条准备修改（暂未执行）：`n$queuedPreview`n`n当前待确认的是 $($Active.change_id)｜$(Get-PendingRequestSummary $Active)。直接回复「确认」只处理当前这笔。"
 }
 
@@ -1491,12 +1498,8 @@ function Get-PendingInterventionSignature($Operations) {
             $fields[$p.Name] = ([string]$p.Value).Trim()
         }
         if ($op.action -eq 'AddIntervention') {
-            $note = [string]$op.arguments.note
-            if ($note -match '(?:未|没(?:有)?|还未)恢复.{0,5}库存|库存.{0,5}(?:未|没(?:有)?|还未)恢复') {
-                $fields['inventory_note'] = 'not_restored'
-            } elseif ($note -match '(?:已|已经)恢复.{0,5}库存|恢复了库存|库存.{0,5}(?:已|已经)恢复') {
-                $fields['inventory_note'] = 'restored'
-            }
+            $inventoryState = Get-InterventionInventoryNoteState ([string]$op.arguments.note)
+            if ($inventoryState) { $fields['inventory_note'] = $inventoryState }
         }
         [ordered]@{action=[string]$op.action;arguments=$fields}
     }
@@ -1518,17 +1521,44 @@ function Get-OperationSignature($Operations) {
     return ($normalized | ConvertTo-Json -Depth 20 -Compress)
 }
 
+function Get-InterventionInventoryNoteState([string]$Note) {
+    if ($Note -match '(?:未|没(?:有)?|还未)恢复.{0,5}库存|库存.{0,5}(?:未|没(?:有)?|还未)恢复') { return 'not_restored' }
+    if ($Note -match '(?:已|已经)恢复.{0,5}库存|恢复了库存|库存.{0,5}(?:已|已经)(?:由(?:我|店主|商家))?恢复') { return 'restored' }
+}
+
+function Test-InterventionPlanMissingInventoryStatus($Operations) {
+    # Validate what Codex already put in the plan; never infer or append a write action from free text.
+    $missingByOrder = @{}
+    foreach ($op in @($Operations | Where-Object { $_ })) {
+        $orderNo = [string]$op.arguments.order_no
+        if ($orderNo -notmatch '^\d{10,30}$') { continue }
+        if ($op.action -eq 'AddIntervention' -and (Get-InterventionInventoryNoteState ([string]$op.arguments.note)) -eq 'restored') {
+            $missingByOrder[$orderNo] = $true
+        } elseif ($op.action -eq 'RestoreInventory') {
+            $missingByOrder.Remove($orderNo)
+        }
+    }
+    return ($missingByOrder.Count -gt 0)
+}
+
+function Get-InterventionInventoryReviewReply($Pending) {
+    return "待确认 $($Pending.change_id) 的旧预览没有包含「库存已恢复」的飞书状态，不能直接执行。请回复「补充：库存已经由我恢复，只更新飞书处理状态」，拿到更新后的预览再确认。本次未写账，也没有修改美团库存。"
+}
+
 function Format-ConfirmationPreview([string]$ChangeId, $Operations, [string]$FallbackText) {
     if (@($Operations).Count -eq 0) { return $FallbackText }
     $lines = [Collections.Generic.List[string]]::new()
     $lines.Add("📝 待确认｜$ChangeId")
     $lines.Add('准备修改：')
     $impacts = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $plannedInterventions = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($operation in @($Operations)) {
         $args = $operation.arguments
         $details = $operation.result
+        $orderNo = [string]$args.order_no
         switch ([string]$operation.action) {
             'AddIntervention' {
+                if ($orderNo) { $null = $plannedInterventions.Add($orderNo) }
                 $personText = if ($args.person) { "｜补单人：$($args.person)" } else { '' }
                 $lines.Add("干预订单｜按订单号定位或写入首个空行：$($args.order_no)｜日期：$($args.date)$personText")
                 $null = $impacts.Add('干预订单')
@@ -1536,21 +1566,24 @@ function Format-ConfirmationPreview([string]$ChangeId, $Operations, [string]$Fal
                 $null = $impacts.Add('当天赚/亏')
             }
             'RemoveIntervention' {
+                $null = $plannedInterventions.Remove($orderNo)
                 $lines.Add("撤销错误干预：干预订单第$($details.row)行｜$($args.order_no)｜补单人：$($details.person)｜配送：$($details.delivery_type) ¥$($details.delivery_fee)｜库存：$($details.inventory_state)")
                 $null = $impacts.Add('干预订单')
                 $null = $impacts.Add('订单汇总及订单商品成本')
                 $null = $impacts.Add('对应月份收入/支出及当天赚/亏')
             }
             'ConfirmSelfDelivery' {
-                $lines.Add("$($details.order_type)｜订单 $($args.order_no)｜配送方式改为自配送、配送费 ¥$([double]$details.old_delivery_fee) → ¥0")
-                $null = $impacts.Add($(if ($details.order_type -eq '干预单') { '干预订单及月份支出' } else { '订单汇总及月份收入' }))
+                $orderType = if ($plannedInterventions.Contains($orderNo)) { '干预单' } else { [string]$details.order_type }
+                $lines.Add("$orderType｜订单 $orderNo｜配送方式改为自配送、配送费 ¥$([double]$details.old_delivery_fee) → ¥0")
+                $null = $impacts.Add($(if ($orderType -eq '干预单') { '干预订单及月份支出' } else { '订单汇总及月份收入' }))
                 $null = $impacts.Add('单笔及当天赚/亏')
             }
             'SetExternalDeliveryFee' { $lines.Add("干预订单｜按订单号定位：$($args.order_no)｜配送方式改为骑手配送、配送费改为 ¥$($args.amount)"); $null = $impacts.Add('干预订单') }
             'SetOrderDeliveryFee' {
+                $orderType = if ($plannedInterventions.Contains($orderNo)) { '干预单' } else { [string]$details.order_type }
                 $orderName = if ($details.daily_order_no) { [string]$details.daily_order_no } else { [string]$args.order_no }
-                $lines.Add("配送费：$orderName｜¥$([double]$details.old_delivery_fee) → ¥$([double]$details.delivery_fee)｜$($details.order_type)")
-                $null = $impacts.Add($(if ($details.order_type -eq '干预单') { '干预订单及月份支出' } else { '订单汇总及月份收入' }))
+                $lines.Add("配送费：$orderName｜¥$([double]$details.old_delivery_fee) → ¥$([double]$details.delivery_fee)｜$orderType")
+                $null = $impacts.Add($(if ($orderType -eq '干预单') { '干预订单及月份支出' } else { '订单汇总及月份收入' }))
                 $null = $impacts.Add('单笔及当天赚/亏')
             }
             'SetOrderActuals' {
@@ -1569,7 +1602,7 @@ function Format-ConfirmationPreview([string]$ChangeId, $Operations, [string]$Fal
                 $lines.Add("预计货物成本 ¥$($details.expected_new_cost)；预计赚/亏 ¥$($details.expected_new_profit)；美团库存不修改。")
                 foreach ($sheet in @($details.affected_tables)) { if ($sheet) { $null = $impacts.Add([string]$sheet) } }
             }
-            'RestoreInventory' { $lines.Add("干预订单｜按订单号定位：$($args.order_no)｜库存状态改为已恢复"); $null = $impacts.Add('干预订单') }
+            'RestoreInventory' { $lines.Add("库存处理：$orderNo｜飞书标记为已恢复，不修改美团库存"); $null = $impacts.Add('干预订单') }
             'OfflineSale' {
                 $costText = if ($null -eq $details.product_cost) { '成本待核对' } else { "成本 ¥$([double]$details.product_cost)" }
                 $lines.Add("线下单：$($args.date)｜$($details.sold_goods)｜实收 ¥$([double]$details.income)｜$costText")
@@ -1706,6 +1739,22 @@ function Add-HandledMessageRecord([string]$MessageId, [string]$Status, [string]$
         Add-Content -LiteralPath $handledMessagesLog -Value ($record | ConvertTo-Json -Compress) -Encoding UTF8
     }
     if ($Status -in @('completed','baseline','failed_replied','needs_clarification')) { $null = $script:handledMessageHashes.Add($hash) }
+}
+
+function Send-CodexDeferredAcknowledgement($Event, [string]$AuthorizedOpenId, [string]$Source) {
+    # The per-message mutex covers sending and recording. The outbox handles delivery retries separately.
+    $messageId = [string]$Event.message_id
+    $hash = Get-MessageHash $messageId
+    if (Test-Path -LiteralPath $handledMessagesLog) {
+        foreach ($match in Select-String -LiteralPath $handledMessagesLog -SimpleMatch $hash -Encoding UTF8) {
+            try { $record = $match.Line | ConvertFrom-Json } catch { continue }
+            if ($record.message_hash -eq $hash -and $record.status -eq 'deferred_notified') { return }
+        }
+    }
+    $retryAfterMinutes = [math]::Max(1,[math]::Ceiling([int]$script:lastProcessRetryAfterSeconds / 60.0))
+    $reply = "Codex 当前用量或请求受限，这条消息已保留。系统会在约 $retryAfterMinutes 分钟后尝试重试；若限制仍在，会继续等待，不需要重发。本次没有修改任何经营数据。"
+    $null = Send-Acknowledgement $AuthorizedOpenId $reply $messageId 'deferred'
+    Add-HandledMessageRecord $messageId 'deferred_notified' $Source ([string]$Event.create_time)
 }
 
 function Test-MessageHandled([string]$Hash) {
@@ -1891,6 +1940,7 @@ function Get-PendingRequestSummary($Pending) {
 function Invoke-StoredConfirmationOperations($Pending, $ExecuteEvent, [int]$LockTimeoutSeconds = 2700) {
     $executedOperations = [Collections.Generic.List[object]]::new()
     $storedOperations = @($Pending.operations)
+    if (Test-InterventionPlanMissingInventoryStatus $storedOperations) { throw (Get-InterventionInventoryReviewReply $Pending) }
     $expiryQuestion = Get-ReplenishmentExpiryQuestion $storedOperations
     if ($expiryQuestion) { throw '补货效期还没补齐，未开始写入；请先补充本批到期日或确认无效期。' }
     $tokens = Get-FinanceWorkbookTokens
@@ -2094,6 +2144,10 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
         }
         if ($pending.needs_information) {
             $null = Send-Acknowledgement $AuthorizedOpenId "当前待确认 $($pending.change_id)｜$(Get-PendingRequestSummary $pending)`n$($pending.preview)`n本次未写账。" ([string]$Event.message_id) 'confirm'
+            return [pscustomobject]@{handled=$true;result=$true}
+        }
+        if (Test-InterventionPlanMissingInventoryStatus $pending.operations) {
+            $null = Send-Acknowledgement $AuthorizedOpenId (Get-InterventionInventoryReviewReply $pending) ([string]$Event.message_id) 'clarify'
             return [pscustomobject]@{handled=$true;result=$true}
         }
 
@@ -2612,6 +2666,7 @@ function Process-EventWithLedger([string]$Line, [string]$AuthorizedOpenId, [stri
             if ($script:lastProcessFailure) {
                 # Codex/网络临时失败不能永久吞掉原消息；回执使用固定幂等键，后台重放不会刷屏。
                 $failureStatus = if ($script:lastProcessRetryable) { 'failed_retryable' } else { 'failed_replied' }
+                if ($script:lastProcessRetryable) { Send-CodexDeferredAcknowledgement $event $AuthorizedOpenId $Source }
                 Add-HandledMessageRecord $messageId $failureStatus $Source ([string]$event.create_time)
                 return $failureStatus
             }
@@ -2631,9 +2686,7 @@ function Process-EventWithLedger([string]$Line, [string]$AuthorizedOpenId, [stri
                 return 'needs_clarification'
             }
             if ($script:lastProcessFailure -and $script:lastProcessRetryable) {
-                $retryAfterMinutes = [math]::Max(1,[math]::Ceiling([int]$script:lastProcessRetryAfterSeconds / 60.0))
-                $deferredReply = "Codex 当前请求较多，这条消息已安全保留。系统会在约 $retryAfterMinutes 分钟后自动重试，你不需要重发；重试成功后会正常生成待确认项，本次没有修改任何经营数据。"
-                $null = Send-Acknowledgement $AuthorizedOpenId $deferredReply $messageId 'deferred'
+                Send-CodexDeferredAcknowledgement $event $AuthorizedOpenId $Source
                 Add-HandledMessageRecord $messageId 'failed_retryable' $Source ([string]$event.create_time)
                 return 'failed_retryable'
             }
