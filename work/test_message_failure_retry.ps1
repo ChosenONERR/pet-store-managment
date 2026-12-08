@@ -24,6 +24,11 @@ function Process-Event {
     switch($script:testMode){
         'missing' {Invoke-CodexAction ([pscustomobject]@{action='SetOrderActuals';arguments=[pscustomobject]@{amount=0;items=$null}}) ([pscustomobject]@{}) 0 'preview'}
         'validation' {$script:lastProcessNeedsClarification=Test-PreviewNeedsClarification '必须提供有效货号';throw '必须提供有效货号'}
+        'sku-conflict' {
+            $reason = '经营事件预览失败：SKU成本主表中的货号 kw2000 重复出现在第 7、9 行；已停止补货写入'
+            $script:lastProcessNeedsClarification=Test-PreviewNeedsClarification $reason
+            throw $reason
+        }
         'network' {throw 'network timeout'}
         'rate' {$script:lastProcessFailure='429';$script:lastProcessRetryable=$true;$script:lastProcessRetryAfterSeconds=60;return $false}
         'nonretryable' {$script:lastProcessFailure='permanent model error';return $false}
@@ -38,6 +43,11 @@ Check ($script:writes-eq0) 'Missing income changed order'
 $count=$script:events;$acks=$script:acks
 Check ((RunCase 'missing')-eq'duplicate' -and $script:events-eq$count -and $script:acks-eq$acks) 'Old message was processed or notified again'
 $script:testMode='validation';Check ((RunCase 'validation')-eq'needs_clarification') 'Validation not stopped'
+$script:testMode='sku-conflict';Check ((RunCase 'sku-conflict')-eq'needs_clarification') 'Duplicate SKU was retried'
+$count=$script:events;$acks=$script:acks
+Check ((RunCase 'sku-conflict')-eq'duplicate' -and $script:events-eq$count -and $script:acks-eq$acks) 'Duplicate SKU message was replayed or notified again'
+Check (Test-PreviewNeedsClarification 'SKU成本主表中的货号 kw2000 重复出现在第 7、9 行，且无法唯一确定在售平台商品；批量补货未写入') 'Batch SKU conflict was retried'
+Check (-not(Test-PreviewNeedsClarification '读取飞书超时：SKU成本主表中的货号 kw2000 重复出现在第 7、9 行')) 'Temporary lookup failure lost retry'
 $script:testMode='network';Check ((RunCase 'network')-eq'failed_retryable') 'Network retry lost'
 $count=$script:events;$null=RunCase 'network';Check ($script:events-eq($count+1)) 'Network retry blocked'
 $script:testMode='rate';Check ((RunCase 'rate')-eq'failed_retryable') 'Rate-limit retry lost'

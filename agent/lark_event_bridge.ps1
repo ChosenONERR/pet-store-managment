@@ -571,7 +571,7 @@ function Convert-PetstarPlatform([string]$Value) {
 
 function Test-PreviewNeedsClarification([string]$Reason) {
     if ($Reason -match '(?i)429|Too Many Requests|timeout|timed out|network|connection|temporar|读取飞书|写入飞书|读取不完整|凭据|授权|退出码.?3|事务仍在执行|队列正忙') { return $false }
-    return $Reason -match '必须提供|必须明确|没有识别到|请明确|请补充|请分别说明|格式无效|不支持动作|安全定位已失效|标识不唯一|未知成本价|找不到货号|不同商品身份、规格或售价'
+    return $Reason -match '必须提供|必须明确|没有识别到|请明确|请补充|请分别说明|格式无效|不支持动作|安全定位已失效|标识不唯一|未知成本价|找不到货号|不同商品身份、规格或售价|SKU成本主表中的货号\s+(?:kw|csx)\d+\s+重复出现在第\s*\d+(?:[、,，]\s*\d+)+\s*行'
 }
 
 function Invoke-PetstarEvent([string[]]$Arguments) {
@@ -2624,7 +2624,8 @@ function Process-EventWithLedger([string]$Line, [string]$AuthorizedOpenId, [stri
         Write-BridgeLog "message processing failed message_hash=$($hash.Substring(0,12)) error=$errorText"
         try {
             if ($script:lastProcessNeedsClarification) {
-                $reply = "需要补充信息：$errorText`n本条旧消息已停止自动重试，请补充后发送新消息。系统没有根据这句话修改收入或商品成本。"
+                $businessReason = ($errorText -split '；\s*位置[：:]', 2)[0]
+                $reply = "需要补充信息：$businessReason`n本条消息已停止自动重试，请补充后发送新消息。系统没有根据这句话修改收入或商品成本。"
                 $null = Send-Acknowledgement $AuthorizedOpenId $reply $messageId 'clarify'
                 Add-HandledMessageRecord $messageId 'needs_clarification' $Source ([string]$event.create_time)
                 return 'needs_clarification'
