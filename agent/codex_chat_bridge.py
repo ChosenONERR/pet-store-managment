@@ -50,6 +50,9 @@ RATE_LIMIT_BASE_SECONDS = 60
 RATE_LIMIT_MAX_SECONDS = 15 * 60
 RATE_LIMIT_RESET_SECONDS = 60 * 60
 RUNTIME_VERSION = "2026-11-28.1"
+# Captured at import, not when serving a ping: an old process must identify the
+# code it actually loaded. The schema participates in the same deployment check.
+RUNTIME_REVISION = hashlib.sha256(pathlib.Path(__file__).read_bytes() + b"\0" + SCHEMA_PATH.read_bytes()).hexdigest()
 RUNTIME_PIPE = rf"\\.\pipe\petstar_codex_runtime_{hashlib.sha256(str(PROJECT_ROOT).encode('utf-8')).hexdigest()[:16]}"
 RUNTIME_AUTHKEY = hashlib.sha256((str(PROJECT_ROOT) + "|petstar-codex-runtime-v1").encode("utf-8")).digest()
 QUERY_DATASETS = {
@@ -170,7 +173,7 @@ sku 查询的每一行也会返回 action_code。只要查询结果提供 action
 自己送、自配送、商家自配、没有配送费，都表示配送费为0元。线下单默认自提配送费0并当天到账，除非店主另有说明。
 只确认已有线上订单的自配送或首次配送费为0时，使用 SetOrderDeliveryFee（order_no、amount=0、note保留自配送原意）；自配送不等于干预单，禁止据此生成 AddIntervention。执行器会核对实际订单类型，查询不到订单时必须提示先同步，不能用合成预览声称已经找到。
 店主登记干预单且明确说同一订单的库存已经由本人恢复时，按同一订单号输出 AddIntervention、明确给出的配送费动作（如有）、最后 RestoreInventory。不能只把“已恢复库存”放进备注而遗漏 RestoreInventory；库存没恢复或未明确已恢复时，不输出 RestoreInventory。这是登记已完成的飞书处理状态，不是再次恢复美团库存。
-线上订单发生私下退款、漏送退款、到店换货、实际售出商品与线上订单不同，或店主明确给出该订单最终实收时，使用 SetOrderActuals，绝不能使用 ActualReceipt。amount 填最终实际收入；items 只填最终实际交付商品，漏送、退回或没有交付的商品必须排除。用户没有明确谈配送方式或配送费时 delivery_fee 必须填 null，由执行器在确认时沿用订单当前值；只有明确到店自提、自配送或给出新配送费时才填写。店主说已手工恢复美团库存时只写进 note，绝不能再生成库存修改动作。若原订单商品和数量全部保留、仅私下加购一个新商品并明确额外付款，则 amount=原商家预计收入+额外付款，items=原商品+新增商品，不要追问金额分摊；多个新增/替换商品且无法确定售价分摊时才追问，不能猜。
+线上订单发生私下退款、漏送退款、到店换货、实际售出商品与线上订单不同，或店主明确给出该订单最终实收时，使用 SetOrderActuals，绝不能使用 ActualReceipt。amount 填最终实际收入；items 只填最终实际交付商品，漏送、退回或没有交付的商品必须排除。用户没有明确谈配送方式或配送费时 delivery_fee 必须填 null，由执行器在确认时沿用订单当前值；只有明确到店自提、自配送或给出新配送费时才填写。仅修正实际履约而未登记干预单时，若店主说已手工恢复美团库存，只在 SetOrderActuals 的 note 保留该事实；不得修改美团库存。这不影响上一条干预订单的飞书状态登记规则。若原订单商品和数量全部保留、仅私下加购一个新商品并明确额外付款，则 amount=原商家预计收入+额外付款，items=原商品+新增商品，不要追问金额分摊；多个新增/替换商品且无法确定售价分摊时才追问，不能猜。
 干预单不计算购买商品进货成本；自然单和线下单计算货物成本。赠品成本按登记时成本快照计入。
 生产日期加保质期可推算到期日；缺少保质期不得猜。今天、昨天、前天以 Asia/Shanghai 和消息创建时间为准。
 只有当前消息明确要求登记实际“补货/进货/采购”并提供数量，才优先生成 Replenishment；仅记录“待办：补货/采购……”不得登记采购事实，使用 AddTodo。即使实际补货同时出现生产日期、保质期，也不能误判成仅修改已有批次。只有没有新增数量和采购事实、明确是在修正已有库存日期时，才使用 SetSkuBatchDate。
@@ -1052,25 +1055,35 @@ def _runtime_client(payload: dict[str, Any], timeout: float = 5.0) -> dict[str, 
         connection.close()
 
 
+def runtime_is_current(status: dict[str, Any]) -> bool:
+    return (
+        status.get("ok") is True
+        and status.get("version") == RUNTIME_VERSION
+        and status.get("revision") == RUNTIME_REVISION
+    )
+
+
 def ensure_runtime_server() -> dict[str, Any]:
     try:
         status = _runtime_client({"op": "ping"}, 1.5)
-        if status.get("version") == RUNTIME_VERSION:
+        if runtime_is_current(status):
             return status
-        try:
-            _runtime_client({"op": "shutdown"}, 5)
-        except Exception:
-            pass
-        time.sleep(0.5)
     except Exception:
         pass
     with ProcessLock(RUNTIME_START_LOCK_PATH, timeout_seconds=20):
         try:
             status = _runtime_client({"op": "ping"}, 1.5)
-            if status.get("version") == RUNTIME_VERSION:
+        except (FileNotFoundError, ConnectionRefusedError):
+            status = None
+        if status is not None:
+            if runtime_is_current(status):
                 return status
-        except Exception:
-            pass
+            # Shutdown is handled between events by the single-request server.
+            # Never kill a busy server or accept a stale ping after starting.
+            stopped = _runtime_client({"op": "shutdown"}, 5)
+            if not stopped.get("stopping"):
+                raise RuntimeError("旧版 Codex 常驻服务没有确认退出")
+            time.sleep(0.5)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
         subprocess.Popen(
             [sys.executable, str(pathlib.Path(__file__).resolve()), "--serve"],
@@ -1085,10 +1098,13 @@ def ensure_runtime_server() -> dict[str, Any]:
         last_error = ""
         while time.monotonic() < deadline:
             try:
-                return _runtime_client({"op": "ping"}, 2)
+                status = _runtime_client({"op": "ping"}, 2)
+                if runtime_is_current(status):
+                    return status
+                last_error = "常驻进程仍未加载当前代码版本"
             except Exception as exc:
                 last_error = redact_error(str(exc))
-                time.sleep(0.25)
+            time.sleep(0.25)
         raise RuntimeError(f"Codex 常驻服务未能启动：{last_error}")
 
 
@@ -1122,7 +1138,7 @@ def run_runtime_server() -> int:
                 operation = str(request.get("op") or "") if isinstance(request, dict) else ""
                 if operation == "ping":
                     auth_reloaded = _APP_SERVER_RUNTIME.ensure_current_auth()
-                    response = {"ok": True, "runtime": "app_server", "version": RUNTIME_VERSION, "pid": os.getpid(), "query_cache_entries": len(_QUERY_CACHE), "auth_reloaded": auth_reloaded}
+                    response = {"ok": True, "runtime": "app_server", "version": RUNTIME_VERSION, "revision": RUNTIME_REVISION, "pid": os.getpid(), "query_cache_entries": len(_QUERY_CACHE), "auth_reloaded": auth_reloaded}
                 elif operation == "invalidate_cache":
                     response = {"ok": True, "cleared": clear_query_cache()}
                 elif operation == "shutdown":

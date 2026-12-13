@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { openPetstarMerchantTab, releasePetstarMerchantTab } from './meituan_browser_context.mjs';
+import { rowFacts, selectDownload, submissionFacts } from './meituan_export_evidence.mjs';
 
 const PROXY = 'http://localhost:3456';
 const PRODUCT_URL = 'https://shangoue.meituan.com/#/reuse/sc/product/page/list/product/list';
@@ -102,7 +103,7 @@ async function captureDiagnostics(targetId, stage, attempt, error) {
 }
 
 async function invokeReactFrameClick(targetId, selector, text, modalOnly = false) {
-  const result = await evaluate(targetId, `(() => {
+  const result = await evaluate(targetId, `(async () => {
     const root = document.querySelector('#hashframe')?.contentDocument;
     if (!root) return { called: false, reason: 'iframe-missing' };
     const visible = (node) => {
@@ -121,7 +122,9 @@ async function invokeReactFrameClick(targetId, selector, text, modalOnly = false
     const propKey = Object.keys(element).find((key) => key.startsWith('__reactProps'));
     const handler = propKey && element[propKey]?.onClick;
     if (typeof handler !== 'function') return { called: false, reason: 'react-handler-missing' };
-    handler({
+    const pageProducts = Number(root.body.innerText.match(/全部\\s+(\\d+)/)?.[1]) || null;
+    const dialogProducts = Number(scope.innerText.match(/下载全部共\\s*(\\d+)\\s*个商品/)?.[1]) || null;
+    const response = handler({
       currentTarget: element,
       target: element,
       preventDefault() {},
@@ -130,9 +133,21 @@ async function invokeReactFrameClick(targetId, selector, text, modalOnly = false
       isDefaultPrevented: () => false,
       isPropagationStopped: () => false,
     });
-    return { called: true };
+    let receipt = null;
+    if (${modalOnly}) {
+      try {
+        const value = await Promise.race([Promise.resolve(response), new Promise(resolve => setTimeout(resolve, 4000))]);
+        receipt = (${submissionFacts.toString()})(value);
+      } catch { /* No explicit receipt: never infer one from a later list row. */ }
+    }
+    return { called: true, receipt, pageProducts, dialogProducts };
   })()`);
-  if (!result?.called) throw new Error(`Could not invoke ${text}: ${result?.reason || 'unknown'}`);
+  if (!result?.called) {
+    const error = new Error(`Could not invoke ${text}: ${result?.reason || 'unknown'}`);
+    error.notInvoked = result?.called === false;
+    throw error;
+  }
+  return result;
 }
 
 async function trustedClickFrameButton(targetId, buttonText) {
@@ -223,6 +238,7 @@ async function getExportTasks(targetId) {
     const modal = [...(root?.querySelectorAll('.roo-modal') || [])]
       .filter((node) => node.offsetParent !== null)
       .find((node) => /新增下载文件|下载文件|操作时间|生成状态|任务状态/.test(node.innerText || ''));
+    const facts = (${rowFacts.toString()});
     return [...(modal?.querySelectorAll('tbody tr') || [])].map((row) => {
       const cells = [...row.querySelectorAll('td')].map((cell) => cell.innerText.trim());
       const operation = cells[0] || '';
@@ -230,10 +246,11 @@ async function getExportTasks(targetId) {
       const status = cells[2] || '';
       return {
         key: operation + '|' + operationTime,
+        ...facts(row),
         operation,
         operationTime,
         status,
-        href: row.querySelector('a')?.href || '',
+        href: row.querySelectorAll('a[href]').length === 1 ? row.querySelector('a[href]').href : '',
         taskText: row.innerText.trim(),
       };
     }).filter((task) => /^[0-9]{4}[.][0-9]{2}[.][0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/.test(task.operationTime));
@@ -300,17 +317,15 @@ async function ensureExportDialog(targetId) {
   throw lastError || new Error('Could not open the inventory export dialog');
 }
 
-function newestTaskSince(tasks, sinceMs, predicate = () => true) {
-  return [...tasks]
-    .filter((task) => {
-      const taskTime = parseMeituanTaskTime(task.operationTime);
-      return Number.isFinite(taskTime) && taskTime >= sinceMs && predicate(task);
-    })
-    .sort((a, b) => parseMeituanTaskTime(b.operationTime) - parseMeituanTaskTime(a.operationTime))[0] || null;
-}
-
-function successfulTaskSince(tasks, sinceMs) {
-  return newestTaskSince(tasks, sinceMs, (task) => /生成成功/.test(task.status || task.taskText || '') && task.href);
+async function snapshotHistory(targetId) {
+  // A not-yet-loaded table must not turn an old successful row into a new task.
+  const first = await getExportTasks(targetId);
+  await sleep(900);
+  const second = await getExportTasks(targetId);
+  const keys = rows => JSON.stringify(rows.map(row => row.id || row.key));
+  if (!second.length || keys(first) !== keys(second))
+    throw new Error('下载历史未加载或仍在变化，未提交导出');
+  return second;
 }
 
 async function clickCreateExport(targetId) {
@@ -320,11 +335,13 @@ async function clickCreateExport(targetId) {
     return Boolean(button);
   })()`), 30000, 'the create-export button');
   try {
-    await invokeReactFrameClick(targetId, 'button', '新增下载文件', true);
-    return 'react';
+    const facts = await invokeReactFrameClick(targetId, 'button', '新增下载文件', true);
+    return { ...facts, mode: 'react' };
   } catch (error) {
+    // A lost response is not evidence that the button was never invoked.
+    if (!error.notInvoked) throw error;
     await trustedClickFrameButton(targetId, '新增下载文件');
-    return 'trusted';
+    return { mode: 'trusted', receipt: null, pageProducts: null, dialogProducts: null };
   }
 }
 
@@ -395,52 +412,36 @@ async function runAttempt(attempt, globalStartedAt) {
     // creating a task; never reuse an unvalidated recent task.
     stage = 'select-fields';
     const selectedFields = await ensureRequiredExportFields(targetId);
-    let tasks = await getExportTasks(targetId);
-
-    const beforeTaskKeys = new Set(tasks.map((task) => task.key));
+    const before = await snapshotHistory(targetId);
+    const shopConfirmed = await evaluate(targetId, `location.origin === 'https://shangoue.meituan.com'
+      && location.hash.includes('/product/list')
+      && document.body.innerText.includes('宠速星宠物用品店（环常南路店）')`);
+    if (!shopConfirmed) throw new Error('提交前未确认本店商品页面');
     const exportStartedAt = Date.now();
     stage = 'create-export';
-    const clickMode = await clickCreateExport(targetId);
+    const submission = await clickCreateExport(targetId);
 
     stage = 'track-export';
-    let trackedTaskKey = '';
-    let trackedTask = null;
     while (Date.now() - exportStartedAt < EXPORT_TIMEOUT_MS) {
       await sleep(POLL_INTERVAL_MS);
       if (!(await hasExportDialog(targetId))) await ensureExportDialog(targetId);
-      tasks = await refreshExportTasks(targetId);
-
-      const anySuccessful = successfulTaskSince(tasks, exportStartedAt - 60000);
-      if (anySuccessful && (!beforeTaskKeys.has(anySuccessful.key) || parseMeituanTaskTime(anySuccessful.operationTime) >= exportStartedAt - 5000)) {
-        return {
-          downloadUrl: anySuccessful.href,
-          taskKey: anySuccessful.key,
-          taskText: anySuccessful.taskText,
-          waitedSeconds: Math.round((Date.now() - exportStartedAt) / 1000),
-          attempt,
-          recovered: false,
-          clickMode,
-          selectedFields,
-        };
-      }
-
-      if (!trackedTaskKey) {
-        const newTask = newestTaskSince(tasks, exportStartedAt - 60000, (task) => task.key && !beforeTaskKeys.has(task.key));
-        if (newTask) trackedTaskKey = newTask.key;
-      }
-      if (!trackedTaskKey) continue;
-      trackedTask = tasks.find((task) => task.key === trackedTaskKey) || trackedTask;
-      if (!trackedTask) continue;
-      if (/失败/.test(trackedTask.status || trackedTask.taskText || '')) {
-        throw new Error(`Meituan inventory export task failed: ${trackedTask.taskText}`);
-      }
+      const tasks = await refreshExportTasks(targetId);
+      const timed = tasks.map(task => ({ ...task, time: parseMeituanTaskTime(task.operationTime) }));
+      const match = selectDownload(before, timed, submission, exportStartedAt);
+      if (!match) continue;
+      return {
+        downloadUrl: match.task.href,
+        taskKey: match.task.key,
+        taskText: match.task.taskText,
+        catalogEvidence: match.evidence,
+        waitedSeconds: Math.round((Date.now() - exportStartedAt) / 1000),
+        attempt,
+        recovered: false,
+        clickMode: submission.mode,
+        selectedFields,
+      };
     }
-
-    if (!trackedTaskKey) {
-      throw new Error(`The newly created Meituan inventory export task did not appear within ${Math.round(EXPORT_TIMEOUT_MS / 1000)} seconds`);
-    }
-    const lastState = trackedTask?.taskText || trackedTaskKey;
-    throw new Error(`Meituan inventory export task did not finish within ${Math.round(EXPORT_TIMEOUT_MS / 1000)} seconds; last state: ${lastState}`);
+    throw new Error('未取得唯一匹配的成功下载任务');
   } catch (error) {
     const diagnostics = await captureDiagnostics(targetId, stage, attempt, error);
     error.stage = stage;
@@ -467,6 +468,7 @@ async function main() {
         message: error.message || String(error),
         diagnostics: error.diagnostics?.statePath || null,
       });
+      if (['create-export', 'track-export'].includes(error.stage)) break;
       if (attempt < MAX_ATTEMPTS) await sleep(Math.min(10000, attempt * 2500));
     }
   }

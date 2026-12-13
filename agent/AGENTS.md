@@ -6,6 +6,7 @@
 
 ## 文件约定
 
+- `notify_storefront_owner.mjs`：独立商城店主检查与私聊入口，默认只预览；仅显式授权后使用 `--online --send`。独立回执 `state/storefront_owner_notice.json` 仅保存业务日及去重摘要，不接财务任务，不允许顾客端调用。
 - `run_sync_and_notify.ps1`：只读同步美团数据、校验飞书公式、生成经营摘要并发送飞书通知。
 - `run_scheduled_job.ps1`：仓库内统一的定时任务入口；根据任务类型计算日期和参数，不依赖 Hermes 配置目录中的脚本副本。
 - `run_hidden_scheduled_job.vbs`：Windows 计划任务的无控制台包装器。

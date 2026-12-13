@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>告诉我们您的需求｜宠速星</title>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script type="module" src="/assets/needs.js"></script>
+</head>
+<body class="needs">
+  <main>
+    <a href="/">‹ 回到店铺</a>
+    <h1>告诉我们您的需求</h1>
+    <p>填您想说的就好。我们会参考大家的心愿备货。</p>
+    <form class="need-form" id="survey" method="post" action="/api/survey">
+      <fieldset><legend>您家养了什么宠物？</legend>
+        <label><input type="checkbox" name="pets" value="猫">猫</label>
+        <label><input type="checkbox" name="pets" value="狗">狗</label>
+        <label><input type="checkbox" name="pets" value="小宠">小宠</label>
+        <label><input type="checkbox" name="pets" value="其他">其他</label>
+      </fieldset>
+      <label>平时吃什么品牌、什么系列的粮？
+        <input type="text" name="brand" maxlength="120" placeholder="例如：鲜朗烘焙粮">
+      </label>
+      <fieldset><legend>除了主粮，您还常买什么？</legend>
+        <label><input type="checkbox" name="goods" value="零食">零食</label>
+        <label><input type="checkbox" name="goods" value="猫砂">猫砂</label>
+        <label><input type="checkbox" name="goods" value="玩具">玩具</label>
+        <label><input type="checkbox" name="goods" value="营养品">营养品</label>
+        <label><input type="checkbox" name="goods" value="清洁用品">清洁用品</label>
+        <label><input type="checkbox" name="goods" value="其他">其他</label>
+      </fieldset>
+      <label>希望我们增加什么商品？
+        <textarea name="wish" maxlength="200" rows="3" placeholder="品牌、口味、规格，都可以告诉我们"></textarea>
+      </label>
+      <fieldset><legend>挑选商品时，您最在意什么？</legend>
+        <label><input type="radio" name="priority" value="价格">价格</label>
+        <label><input type="radio" name="priority" value="品质">品质</label>
+        <label><input type="radio" name="priority" value="配送速度">配送速度</label>
+        <label><input type="radio" name="priority" value="商品丰富度">商品丰富度</label>
+      </fieldset>
+      <p class="fine">本机试填，关闭预览服务后清除。请勿填写真实联系方式。</p>
+      <button class="gold-button">提交需求</button>
+      <p role="status"></p>
+    </form>
+  </main>
+</body>
+</html>

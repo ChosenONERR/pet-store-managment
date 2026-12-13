@@ -799,6 +799,7 @@ $itemsLastRow = $itemRecords.Count + 1
 
 $existingInterventionRows = Get-SheetRows '干预订单' 'A2:M1001'
 $interventionRecords = [ordered]@{}
+$existingInterventionByOrder = @{}
 $existingInterventionBusinessRecords = [Collections.Generic.List[object]]::new()
 foreach ($row in $existingInterventionRows) {
     $id = Get-CellValue $row 3
@@ -811,7 +812,9 @@ foreach ($row in $existingInterventionRows) {
         Reviewed = Get-CellValue $row 10; Contents = Get-CellValue $row 11; Note = Get-CellValue $row 12
     }
     $interventionRecords[$id] = $existingInterventionRecord
-    $existingInterventionBusinessRecords.Add((New-InterventionBusinessRecord $existingInterventionRecord))
+    $businessRecord = New-InterventionBusinessRecord $existingInterventionRecord
+    $existingInterventionByOrder[$id] = $businessRecord
+    $existingInterventionBusinessRecords.Add($businessRecord)
 }
 foreach ($id in $interventionIds) {
     if (-not $interventionRecords.Contains($id)) {
@@ -926,6 +929,23 @@ $interventionsChanged = (Get-RecordsFingerprint $existingInterventionBusinessRec
 $dataChanged = [bool]$Initialize -or $summaryChanged -or $itemsChanged -or $interventionsChanged
 $affectedMonthKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 $affectedDates = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+# A freshly extracted order can fill the intervention fields before the
+# historical repair loop runs. Compare the final rows, not just that loop's
+# repair list; otherwise a fee-only update never refreshes the original month.
+foreach ($desired in $desiredInterventionBusinessRecords) {
+    $orderNo = [string]$desired.order_no
+    if (-not (Test-ActiveInterventionOrderNo $orderNo)) { continue }
+    $previous = $existingInterventionByOrder[$orderNo]
+    if ($null -ne $previous -and
+        (ConvertTo-Json -InputObject $previous -Compress) -ceq (ConvertTo-Json -InputObject $desired -Compress)) { continue }
+    $null = $changedOrderNumbers.Add($orderNo)
+    foreach ($serial in @($previous.date_time, $desired.date_time)) {
+        if (-not $serial) { continue }
+        $day = [datetime]::FromOADate([double]::Parse($serial,[Globalization.CultureInfo]::InvariantCulture))
+        $null = $affectedMonthKeys.Add($day.ToString('yyyy-MM'))
+        $null = $affectedDates.Add($day.ToString('yyyy-MM-dd'))
+    }
+}
 foreach ($orderNo in $changedOrderNumbers) {
     if (-not $summaryById.Contains($orderNo)) { continue }
     $date = [datetime]::MinValue

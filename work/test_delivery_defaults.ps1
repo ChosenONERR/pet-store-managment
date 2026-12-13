@@ -106,7 +106,7 @@ Check ($null -eq $technicalDeliveryMarker) 'Service fee marker was attributed to
 # A newly registered intervention defaults only its delivery fields, never
 # inventing a known platform fee or changing a natural order on its own.
 $finance=Parse 'agent/record_finance_event.ps1'
-foreach($name in @('Get-CellValue','Convert-ToDateValue','Convert-ToNumber')){Import-Function $finance $name}
+foreach($name in @('Get-CellValue','Convert-ToDateValue','Convert-ToNumber','Convert-ToNullableNumber')){Import-Function $finance $name}
 $dispatch=$finance.FindAll({param($n)$n -is [Management.Automation.Language.SwitchStatementAst] -and $n.Condition.Extent.Text -eq '$Action'},$true)|Select-Object -Last 1
 $case=@($dispatch.Clauses|Where-Object {$_.Item1.Extent.Text -eq "'AddIntervention'"})[0].Item2.Extent.Text
 $summary=[object[]]::new(17);for($i=0;$i -lt 17;$i++){$summary[$i]=[pscustomobject]@{value=$null}}
@@ -122,8 +122,11 @@ Check ($script:newRecord[5].value -eq '自配送' -and $script:newRecord[7].valu
 Check ($null -eq $script:newRecord[6].value) 'Delivery default silently zeroed unknown platform deduction'
 Check ($script:newRecord[3].value -eq $id -and $script:newRecord[1].value -eq '美团4号单') 'Order identity changed'
 $summary[9].value=7.55
+$summary[8].value=4.16
+$summary[6].value=69.17
 Invoke-Expression ($case.Substring(1,$case.Length-2))
 Check ($script:newRecord[5].value -eq '骑手配送' -and $script:newRecord[7].value -eq 7.55) 'Registering intervention discarded an existing positive delivery charge'
+Check ($script:newRecord[6].value -eq 4.16 -and $script:newRecord[4].value -eq 69.17) 'Known platform deduction was not carried into the initial intervention write'
 
 # Use the real ledger expense builder without loading any cloud/CLI entry code.
 $ledger=[IO.File]::ReadAllText((Join-Path $root 'agent/sync_daily_ledger.ps1'),[Text.Encoding]::UTF8)

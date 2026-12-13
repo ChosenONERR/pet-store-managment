@@ -1,0 +1,20 @@
+<view class="mast">
+  <view class="eyebrow">环常南路店　·　{{local?'本机预览 '+day:'模拟商品'}}</view>
+  <view class="brand-sign" wx:if="{{sign}}"><image src="{{sign}}" webp mode="widthFix" binderror="hideSign"/></view>
+  <view class="hero" wx:else>宠速星<text class="star">✦</text></view>
+  <input class="search" placeholder="搜你想要的" confirm-type="search" bindconfirm="search"/>
+</view>
+<view class="body">
+  <view class="strip" wx:if="{{error}}" bindtap="onLoad">未连接本机商城<text>重试 ↻</text></view>
+  <view class="sub" wx:if="{{loading}}">正在取回精选商品…</view>
+  <view class="chips"><view class="chip" wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" bindtap="enter">{{item}}</view></view>
+  <view class="strip" bindtap="wish">想让我们进什么货？<text>写心愿　→</text></view>
+  <view class="heading">好物精选</view>
+  <view class="tiles"><view wx:for="{{hot}}" wx:key="id" class="tile" data-id="{{item.id}}" bindtap="enter">
+    <image class="tile-photo" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp/>
+    <view class="pic" wx:else>{{item.icon || '暂无图片'}}</view>
+    <view class="title">{{item.name}}</view><view class="sub">{{item.spec}}</view>
+    <text class="price">¥{{item.price}}</text><text class="badge">到手价</text>
+    <text class="was" wx:if="{{item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text>
+  </view></view>
+</view>

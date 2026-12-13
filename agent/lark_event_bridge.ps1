@@ -2190,8 +2190,8 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
                 "原请求：$requestSummary"
                 '失败阶段：执行已确认修改'
                 "原因：$failureReason"
-                '记账状态：本条消息不会保留半成品；成功回滚后所有表格均恢复到执行前。'
-                '当前状态：该项仍保留在待确认队列。回复“确认”可整条重试，回复“取消”可放弃。'
+                (Get-ConfirmationFailureAccountStatus $failureReason)
+                $(if ($failureReason -notmatch '回滚尚未完成|未恢复的经营事务|回滚写入失败') { '回复“确认”可整条重试，回复“取消”可放弃。' })
             ) -join "`n"
             $null = Send-Acknowledgement $AuthorizedOpenId $failureReply ([string]$Event.message_id) 'confirmation-error'
             Write-BridgeLog "pending confirmation execution failed change_id=$($pending.change_id) atomic_rollback=true error=$failureReason"
@@ -2246,6 +2246,16 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
     return [pscustomobject]@{handled=$false;result=$false}
 }
 
+function Get-ConfirmationFailureAccountStatus([string]$Reason) {
+    if ($Reason -match '回滚尚未完成|未恢复的经营事务|回滚写入失败') {
+        return '记账状态：有账务事务尚未恢复，已暂停新写入；本项仍待确认，恢复前请勿重复提交。'
+    }
+    if ($Reason -match '本条消息产生的改动已全部回滚') {
+        return '记账状态：本项改动已全部回滚，仍保留在待确认队列。'
+    }
+    return '记账状态：本项未确认写入成功，仍保留在待确认队列。'
+}
+
 function Invoke-PendingConfirmationRetry([string]$AuthorizedOpenId, [string]$ChangeId) {
     $retryMutex = [Threading.Mutex]::new($false, 'Local\PetstarPendingConfirmationRetry')
     $retryLockTaken = $false
@@ -2291,7 +2301,7 @@ function Invoke-PendingConfirmationRetry([string]$AuthorizedOpenId, [string]$Cha
                 "❌ 排队执行仍未成功｜$($pending.change_id)"
                 "原请求：$requestSummary"
                 "原因：$reason"
-                '记账状态：没有保留半成品；该项仍在待确认队列。'
+                (Get-ConfirmationFailureAccountStatus $reason)
             ) -join "`n"
             $null = Send-Acknowledgement $AuthorizedOpenId $failureReply ([string]$executeEvent.message_id) 'confirmation-retry-error'
             Write-BridgeLog "pending confirmation retry failed change_id=$($pending.change_id) error=$reason"

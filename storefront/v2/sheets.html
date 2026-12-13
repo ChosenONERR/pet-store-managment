@@ -1,0 +1,72 @@
+  <dialog class="product-sheet" id="detail" aria-labelledby="detail-title">
+    <div class="sheet-content">
+      <header class="sheet-header">
+        <h2 id="detail-title">商品详情</h2>
+        <form method="dialog">
+          <button class="icon-button sheet-close" type="submit" aria-label="关闭详情" autofocus>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg>
+          </button>
+        </form>
+      </header>
+      <div id="variant-field" class="variant-field" hidden>
+        <p id="variant-label">选择规格</p>
+        <div class="variant-options" id="variants" role="group" aria-labelledby="variant-label"></div>
+      </div>
+      <p class="list-message" id="detail-message" role="status"></p>
+      <button class="quiet-button" id="retry-detail" type="button" hidden>重试</button>
+      <div id="detail-body" hidden>
+        <dl class="product-facts">
+          <div><dt>规格</dt><dd id="detail-spec"></dd></div>
+          <div><dt>货号</dt><dd id="detail-code"></dd></div>
+          <div><dt>货架</dt><dd id="detail-shelf"></dd></div>
+          <div><dt>库存</dt><dd id="detail-quantity"></dd></div>
+        </dl>
+        <p class="price-line detail-price" id="detail-price"></p>
+        <figure class="product-gallery" id="gallery" hidden>
+          <div class="gallery-frame" id="gallery-frame">
+            <p id="photo-message" role="status" hidden></p>
+          </div>
+          <figcaption class="gallery-controls" id="gallery-controls" hidden>
+            <button class="icon-button" id="photo-prev" type="button" aria-label="上一张">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+            </button>
+            <span id="photo-count" aria-live="polite"></span>
+            <button class="icon-button" id="photo-next" type="button" aria-label="下一张">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+          </figcaption>
+        </figure>
+        <div class="detail-actions" id="detail-actions"></div>
+      </div>
+    </div>
+  </dialog>
+  <button id="basket" type="button" aria-haspopup="dialog" hidden>
+    <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M2 4h4l4 15h12l3-11H8M12 24h.1m9 0h.1" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" stroke="currentColor" fill="none"/></svg>
+    <span id="basket-count"></span><strong id="basket-total"></strong><span>查看购物车 ›</span>
+  </button>
+  <div id="notice" role="status" hidden></div>
+  <dialog class="product-sheet" id="cart" aria-labelledby="cart-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="cart-title">购物车</h2><form method="dialog"><button class="icon-button sheet-close" aria-label="关闭购物车">×</button></form></header>
+      <p class="fine" id="memory"></p>
+      <ul id="cart-lines"></ul>
+      <div class="cart-footer">
+        <button type="button" class="quiet-button" id="clear-cart">清空</button>
+        <strong id="cart-sum" aria-live="polite"></strong>
+        <form method="dialog"><button class="gold-button">继续逛</button></form>
+      </div>
+    </div>
+  </dialog>
+  <dialog class="product-sheet" id="request" aria-labelledby="request-title">
+    <div class="sheet-content">
+      <header class="sheet-header"><h2 id="request-title">您想买什么？</h2><form method="dialog"><button class="icon-button sheet-close" aria-label="关闭需求窗口">×</button></form></header>
+      <form class="need-form" id="quick" method="post" action="/api/survey">
+        <label>告诉我们想要的品牌、口味或规格
+          <textarea name="wish" rows="3" maxlength="200" placeholder="例如：鲜朗鸡肉猫粮 2 kg" required></textarea>
+        </label>
+        <p class="fine">本机试填，关闭预览服务后清除。请勿填写真实联系方式。</p>
+        <button class="gold-button">提交需求</button>
+        <p role="status"></p>
+      </form>
+    </div>
+  </dialog>

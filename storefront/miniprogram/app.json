@@ -1,0 +1,37 @@
+{
+  "pages": [
+    "pages/home",
+    "pages/catalog",
+    "pages/cart",
+    "pages/wish"
+  ],
+  "window": {
+    "navigationBarTitleText": "宠速星 · 环常南路店",
+    "navigationBarBackgroundColor": "#ffcd28",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#fff9ee"
+  },
+  "tabBar": {
+    "color": "#796c57",
+    "selectedColor": "#a54605",
+    "backgroundColor": "#fffdf7",
+    "list": [
+      {
+        "pagePath": "pages/home",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/catalog",
+        "text": "全部商品"
+      },
+      {
+        "pagePath": "pages/cart",
+        "text": "购物车"
+      },
+      {
+        "pagePath": "pages/wish",
+        "text": "心愿单"
+      }
+    ]
+  }
+}

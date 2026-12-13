@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>1 分钟问卷｜宠速星</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/survey.css">
+  <script defer src="/survey.js"></script>
+</head>
+<body>
+  <header class="mast shell">
+    <a class="mast-name" href="/" aria-label="返回宠速星首页">宠速星</a>
+    <p class="mast-line">环常南路店 · 顾客问卷</p>
+  </header>
+  <main class="shell survey-main">
+    <a class="back" href="/">← 返回首页</a>
+    <section id="questionnaire" aria-labelledby="survey-title">
+      <h1 id="survey-title">给小店留点建议</h1>
+      <p class="intro">共 5 题，约 1 分钟。请不要填写手机号、微信号等个人信息。</p>
+      <p class="pilot-note" id="pilot-note">这是本机试填，答案仅暂存在这次预览中，不进入正式回收。</p>
+      <noscript><p>此页需要 JavaScript 发送试填答案。启用后请重新打开问卷。</p></noscript>
+      <form id="survey-form" aria-describedby="pilot-note">
+        <fieldset id="survey-fields" disabled>
+          <legend class="visually-hidden">问卷内容</legend>
+          <fieldset class="question" id="q-pet">
+            <legend>1. 您养什么宠物？</legend>
+            <div class="choices">
+              <label><input type="radio" name="pet" value="cat" required> 猫</label>
+              <label><input type="radio" name="pet" value="dog" required> 狗</label>
+              <label><input type="radio" name="pet" value="both" required> 猫和狗</label>
+              <label><input type="radio" name="pet" value="other" required> 其他宠物</label>
+            </div>
+          </fieldset>
+          <fieldset class="question" id="q-brand">
+            <legend><label for="food-brand">2. 您家宠物主要吃什么品牌的粮？</label></legend>
+            <p id="brand-help" class="helper">可填多个品牌，用顿号隔开。</p>
+            <input class="text-control" id="food-brand" name="brand" type="text" maxlength="120" autocomplete="off" aria-describedby="brand-help">
+            <label class="single-choice"><input id="brand-unknown" type="checkbox" name="brandUnknown"> 不确定／暂无固定品牌</label>
+          </fieldset>
+          <fieldset class="question" id="q-awareness" aria-describedby="awareness-help">
+            <legend>3. 在填问卷前，您知道本店哪些服务？</legend>
+            <p class="helper" id="awareness-help">可多选。如果都没听说过，请选最后一项。</p>
+            <div class="choices" id="awareness-options">
+              <label><input type="checkbox" name="awareness" value="meituan"> 美团下单</label>
+              <label><input type="checkbox" name="awareness" value="taobao"> 淘宝闪购下单</label>
+              <label><input type="checkbox" name="awareness" value="jd"> 京东外卖下单</label>
+              <label><input type="checkbox" name="awareness" value="gift"> 随单赠礼</label>
+              <label><input type="checkbox" name="awareness" value="selfShop"> 线下自助购买</label>
+              <label><input type="checkbox" name="awareness" value="none"> 以上都不知道</label>
+            </div>
+          </fieldset>
+          <fieldset class="question" id="q-channel">
+            <legend>4. 您平时最常在哪买宠物用品？</legend>
+            <div class="choices">
+              <label><input type="radio" name="channel" value="meituan" required> 美团</label>
+              <label><input type="radio" name="channel" value="taobao" required> 淘宝闪购</label>
+              <label><input type="radio" name="channel" value="jd" required> 京东外卖</label>
+              <label><input type="radio" name="channel" value="offline" required> 线下</label>
+              <label><input type="radio" name="channel" value="other" required> 其他</label>
+            </div>
+          </fieldset>
+          <div class="question question-text">
+            <label class="question-title" for="suggestion">5. 希望本店增加什么商品，或改善什么？</label>
+            <p class="helper" id="suggestion-help">选填，最多 200 字。</p>
+            <textarea class="text-control" id="suggestion" name="suggestion" rows="3" maxlength="200" aria-describedby="suggestion-help"></textarea>
+          </div>
+        </fieldset>
+        <div class="form-end">
+          <p id="survey-status" class="form-status" role="status" tabindex="-1"></p>
+          <button class="action action-primary" id="send-survey" type="submit" disabled>提交问卷</button>
+        </div>
+      </form>
+    </section>
+    <section class="receipt" id="receipt" hidden aria-labelledby="receipt-heading">
+      <h1 id="receipt-heading" tabindex="-1">试填已收到</h1>
+      <p class="intro">谢谢您的建议。这次答案仅暂存在本机预览中。</p>
+      <div class="receipt-services" id="receipt-services"></div>
+      <a class="action action-primary" href="/catalog">去找商品 <span aria-hidden="true">→</span></a>
+    </section>
+  </main>
+  <footer class="foot shell">
+    <strong>宠速星</strong>
+    <p>环常南路店 · 本机预览</p>
+  </footer>
+</body>
+</html>

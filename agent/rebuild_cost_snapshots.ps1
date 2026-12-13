@@ -5,6 +5,43 @@
 )
 
 $ErrorActionPreference = 'Stop'
+$script:financeTransaction = $null
+$script:financeTransactionOwner = $false
+$script:financeTransactionClosed = $false
+
+function Close-CostTransaction([bool]$Succeeded, [string]$Reason = '') {
+    if ($script:financeTransactionClosed -or $null -eq $script:financeTransaction) { return }
+    try {
+        if ($script:financeTransactionOwner) {
+            if ($Succeeded) { Complete-FinanceTransaction $script:financeTransaction }
+            else {
+                $rollback = Invoke-FinanceTransactionRollback $script:financeTransaction @{source=$token} $larkCli $Reason
+                if (-not $rollback.ok) { [Console]::Error.WriteLine("成本快照回滚待恢复：事务 $($rollback.transaction_id)；$($rollback.error)") }
+            }
+        }
+    } finally {
+        # A failed commit must still be handed to the trap for rollback.
+        if (-not $Succeeded) {
+            Close-FinanceTransaction $script:financeTransaction
+            $script:financeTransactionClosed = $true
+        }
+    }
+    if ($Succeeded) {
+        Close-FinanceTransaction $script:financeTransaction
+        $script:financeTransactionClosed = $true
+    }
+}
+
+# PowerShell registers this trap for the entire script scope. Define cleanup
+# before any fallible initialization; otherwise it masks errors (e.g. schema reads).
+trap {
+    $reason = [string]$_.Exception.Message
+    [Console]::Error.WriteLine($reason)
+    try { Close-CostTransaction $false $reason }
+    catch { [Console]::Error.WriteLine('成本快照事务清理异常，请检查事务日志；不能视为已回滚。') }
+    exit 1
+}
+
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 if (-not $ProjectRoot) { $ProjectRoot = Split-Path $PSScriptRoot -Parent }
@@ -27,31 +64,9 @@ if ($Incremental -and $eligibleOrderSet.Count -eq 0) {
 }
 $stateRoot = Join-Path $ProjectRoot 'agent\state'
 $script:financeTransaction = Join-FinanceTransaction $stateRoot
-$script:financeTransactionOwner = $false
-$script:financeTransactionClosed = $false
 if ($null -eq $script:financeTransaction) {
     $script:financeTransaction = New-FinanceTransaction $stateRoot '重建成本快照' $null -AcquireLock -WorkbookTokens @{source=$token} -LarkCli $larkCli
     $script:financeTransactionOwner = $true
-}
-
-function Close-CostTransaction([bool]$Succeeded, [string]$Reason = '') {
-    if ($script:financeTransactionClosed -or $null -eq $script:financeTransaction) { return }
-    if ($script:financeTransactionOwner) {
-        if ($Succeeded) { Complete-FinanceTransaction $script:financeTransaction }
-        else {
-            $rollback = Invoke-FinanceTransactionRollback $script:financeTransaction @{source=$token} $larkCli $Reason
-            if (-not $rollback.ok) { [Console]::Error.WriteLine("成本快照回滚待恢复：事务 $($rollback.transaction_id)；$($rollback.error)") }
-        }
-    }
-    Close-FinanceTransaction $script:financeTransaction
-    $script:financeTransactionClosed = $true
-}
-
-trap {
-    $reason = [string]$_.Exception.Message
-    Close-CostTransaction $false $reason
-    [Console]::Error.WriteLine($reason)
-    exit 1
 }
 
 function Get-CellValue($Row, [int]$Index) {
@@ -128,6 +143,16 @@ function Assert-FormulaRange([string]$SheetName, [string]$Range) {
         $result = $raw | ConvertFrom-Json
         if ($result.data.status -ne 'success') { throw "公式存在错误：$SheetName $area" }
     }
+}
+
+function Test-ConfirmedEmptyStockBeforeReplenishment([string]$Note,[string]$ProductId,[string]$BatchId) {
+    if ($Note -notmatch '\[cost_before_qty\b') { return $false }
+    $markers = @([regex]::Matches($Note,'(?i)\[cost_before_qty=0;sku_id=([0-9]+);batch_id=(EVT-[0-9A-F]{20})\]'))
+    if ($markers.Count -ne 1 -or [regex]::Matches($Note,'(?i)\[cost_before_qty\b').Count -ne 1 -or
+        $markers[0].Groups[1].Value -cne $ProductId -or $markers[0].Groups[2].Value -ne $BatchId) {
+        throw '补货前零库存核对标记与本行商品ID或批次不一致，已停止成本重算'
+    }
+    return $true
 }
 
 function Resolve-GiftCanonicalIdentity([string]$RawCode,[string]$Note,$Aliases,$States) {
@@ -304,6 +329,7 @@ for ($i=0; $i -lt $replenishmentRows.Count; $i++) {
     $unitCost = [double]$amount / $units
     $note = [string](Get-CellValue $row 13)
     $batchId = [string](Get-CellValue $row 19)
+    $confirmedEmptyBefore = Test-ConfirmedEmptyStockBeforeReplenishment $note $productId $batchId
     # A new SKU is often created after its first stock has already been entered on
     # Meituan.  In that case the opening inventory and the first replenishment row
     # describe the same physical stock.  Counting both doubles quantity/value.
@@ -322,10 +348,13 @@ for ($i=0; $i -lt $replenishmentRows.Count; $i++) {
         $batchId -match '^MANUAL-' -and
         $note -match '历史漏登补货'
     )
+    if ($confirmedEmptyBefore -and ($canonical -ne $identityKey -or $isOpeningDuplicate -or $date.Date -lt $states[$canonical].baseline_date)) {
+        throw "补货记录第$(2+$i)行的零库存核对标记不能用于身份未匹配或初始化前的补货"
+    }
     $replenishments += [pscustomobject]@{
         row=2+$i; canonical=$canonical; product_id=$productId; date=$date.Date; package_qty=[double]$packageQty; units_per_pack=$unitsPerPack
         units=$units; amount=[double]$amount; unit_cost=$unitCost; opening_duplicate=$isOpeningDuplicate
-        historical_baseline_adjustment=$isHistoricalBaselineAdjustment; batch_id=$batchId; note=$note
+        historical_baseline_adjustment=$isHistoricalBaselineAdjustment; batch_id=$batchId; note=$note; confirmed_empty_before=$confirmedEmptyBefore
         before_qty=$(if($isOpeningDuplicate){[double]$states[$canonical].opening_qty}elseif($isHistoricalBaselineAdjustment){[double]$states[$canonical].opening_qty}else{$null})
         before_avg=$(if($isOpeningDuplicate){$states[$canonical].baseline_cost}elseif($isHistoricalBaselineAdjustment){$states[$canonical].baseline_cost}else{$null})
         after_qty=$(if($isOpeningDuplicate){[double]$states[$canonical].opening_qty}elseif($isHistoricalBaselineAdjustment){[double]$states[$canonical].opening_qty}else{$null})
@@ -374,6 +403,8 @@ foreach ($event in $events) {
     $state = $states[$event.canonical]
     if ($event.kind -eq 'purchase') {
         $purchase = $event.payload
+        # A confirmed count is effective at this batch, not at SKU initialization.
+        if ($purchase.confirmed_empty_before) { $state.qty = 0.0 }
         $purchase.before_qty = [double]$state.qty
         $purchase.before_avg = $state.avg
         $afterQty = [double]$state.qty + [double]$purchase.units

@@ -1,0 +1,98 @@
+const sample = require("./sample");
+const origin = "http://127.0.0.1:11696";
+const idPattern = /^p-\d{39}$/;
+const sign = origin + "/assets/sign.webp";
+
+function request(path) {
+  return new Promise((resolve, reject) => {
+    wx.request({
+      url: origin + path, method: "GET", timeout: 8000,
+      success({ statusCode, data }) {
+        if (statusCode === 404 && path.startsWith("/api/product/")) return resolve(null);
+        if (statusCode !== 200 || !data || typeof data !== "object") return reject(new Error("商品读取失败"));
+        resolve(data);
+      },
+      fail: reject
+    });
+  });
+}
+
+function product(p) {
+  if (!p || !idPattern.test(p.id) || typeof p.name !== "string" || typeof p.inStock !== "boolean")
+    throw new Error("商品格式不符");
+  for (const price of [p.originalPrice, p.discountPrice]) {
+    if (price !== null && (!Number.isFinite(price) || price <= 0 || price > 99999))
+      throw new Error("价格格式不符");
+  }
+  const thumb = "/media/thumb/" + p.id;
+  return { id: p.id, name: p.name, spec: p.spec, category: p.category, code: p.code, shelf: p.shelf,
+    originalPrice: p.originalPrice, discountPrice: p.discountPrice, inStock: p.inStock,
+    variantCount: p.variantCount || 1, thumb: p.thumb === thumb ? origin + thumb : "" };
+}
+
+const local = {
+  local: true, sign,
+  async list({ q = "", category = "", offset = 0, mode = "" } = {}) {
+    const result = await request("/api/catalog?q=" + encodeURIComponent(q) + "&category="
+      + encodeURIComponent(category) + "&offset=" + offset + "&mode=" + mode);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(result.batch) || !Array.isArray(result.categories)
+        || !Array.isArray(result.items) || result.items.length > 5
+        || !(result.nextOffset === null || Number.isSafeInteger(result.nextOffset) && result.nextOffset > offset))
+      throw new Error("不是本机验收版本");
+    return { items: result.items.map(product), categories: result.categories, batch: result.batch,
+      nextOffset: result.nextOffset };
+  },
+  async detail(id) {
+    if (!idPattern.test(id)) throw new Error("商品标识无效");
+    const p = await request("/api/product/" + id);
+    if (p === null) return null;
+    if (p.id !== id || !Number.isSafeInteger(p.quantity) || p.quantity < 0 || p.inStock !== (p.quantity > 0))
+      throw new Error("规格或库存不一致");
+    const gallery = p.gallery.map((path, i) => {
+      if (path !== "/media/gallery/" + id + "/" + i) throw new Error("图集路径不符");
+      return origin + path;
+    });
+    return { ...product(p), quantity: p.quantity, gallery,
+      variants: p.variants.filter(v => idPattern.test(v.id)).map(v => ({ id: v.id, spec: v.spec })) };
+  }
+};
+const demo = { local: false, sign: "", list: sample.list, detail: sample.find };
+function selectSource(query) {
+  if (query?.local !== "1") return demo;
+  const platform = wx.getDeviceInfo ? wx.getDeviceInfo().platform : wx.getSystemInfoSync().platform;
+  return platform === "devtools" ? local : demo;
+}
+
+// The simulator's image renderer cannot read the loopback server's same-origin
+// resources directly. Keep the server policy intact and use WeChat session files.
+const photos = new Map();
+function photo(url) {
+  if (!url || !url.startsWith(origin + "/")) return Promise.resolve("");
+  if (url !== sign && !/^\/media\/(?:thumb\/p-\d{39}|gallery\/p-\d{39}\/\d+)$/.test(url.slice(origin.length)))
+    return Promise.resolve("");
+  if (photos.has(url)) return photos.get(url);
+  const pending = new Promise((resolve, reject) => {
+    wx.downloadFile({
+      url, timeout: 8000, fail: reject,
+      success: r => resolve(r.statusCode === 200 ? r.tempFilePath : "")
+    });
+  }).catch(() => "").then(path => {
+    if (!path && photos.get(url) === pending) photos.delete(url);
+    return path || "";
+  });
+  if (photos.size >= 64) photos.delete(photos.keys().next().value);
+  photos.set(url, pending);
+  return pending;
+}
+
+function thumbnails(page, field, rows, offset = 0) {
+  rows.forEach(({ id, thumb }, i) => {
+    if (!thumb) return;
+    const index = offset + i;
+    photo(thumb).then(path => {
+      if (path && page.data[field]?.[index]?.id === id)
+        page.setData({ [field + "[" + index + "].photo"]: path });
+    });
+  });
+}
+module.exports = { selectSource, idPattern, photo, thumbnails };

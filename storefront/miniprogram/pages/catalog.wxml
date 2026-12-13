@@ -1,0 +1,54 @@
+<view class="bar"><input class="search" placeholder="搜你想要的" value="{{q}}" maxlength="100" confirm-type="search" bindinput="typing" bindconfirm="search"/></view>
+<view class="shop">
+  <scroll-view scroll-y class="rail">
+    <view class="dept {{!category?'on':''}}" data-category="" bindtap="category">全部</view>
+    <view class="dept {{category===item?'on':''}}" wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" bindtap="category">{{item}}</view>
+  </scroll-view>
+  <view class="results">
+    <view class="sub">{{local?'本机预览 '+day:'模拟商品 · 仅供试用'}}</view>
+    <view class="strip" bindtap="wish">没找到？告诉我们　→</view>
+    <view class="row" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="open">
+      <image class="cover" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp lazy-load/>
+      <view class="pic" wx:else>{{item.icon || '🐾'}}</view>
+      <view class="info">
+        <view class="title">{{item.name}}</view><view class="sub">{{item.spec}}</view>
+        <text class="price">{{item.note || '¥'+item.price}}</text><text wx:if="{{!item.note}}" class="badge">到手价</text>
+        <text class="was" wx:if="{{!item.note && item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text>
+        <view wx:if="{{item.variantCount > 1}}" class="choose">选规格</view>
+        <view wx:elif="{{!item.note}}" class="plus" data-id="{{item.id}}" catchtap="add">＋</view>
+      </view>
+    </view>
+    <view class="strip" wx:if="{{error}}" bindtap="retry">加载失败，点此重试 ↻</view>
+    <view class="sub" wx:elif="{{loading}}">正在加载…</view>
+    <view class="sub" wx:elif="{{!items.length}}">没有匹配的商品</view>
+    <view class="sub" wx:elif="{{next === null}}">已经到底啦</view>
+  </view>
+</view>
+<block wx:if="{{detail || opening}}">
+  <view class="mask" bindtap="close"></view>
+  <view class="sheet">
+    <view class="exit" bindtap="close">关闭</view>
+    <view wx:if="{{opening}}" class="sub">正在加载详情…</view>
+    <block wx:else>
+      <view class="sheet-content">
+        <swiper wx:if="{{detail.images.length}}" class="gallery {{detail.variants.length > 4 ? 'compact' : ''}}" current="{{picture}}" indicator-dots="{{detail.images.length > 1}}">
+          <swiper-item wx:for="{{detail.images}}" wx:key="*this">
+            <image src="{{item}}" webp mode="aspectFit" data-url="{{item}}" bindtap="zoom"/>
+          </swiper-item>
+        </swiper>
+        <view class="heading">{{detail.icon}} {{detail.name}}</view>
+        <view class="sub">{{detail.spec}}　<text wx:if="{{detail.shelf}}">{{detail.shelf}}号架　</text>剩余 {{detail.quantity}} 件</view>
+        <view class="chips" wx:if="{{detail.variants.length > 1}}">
+          <view wx:for="{{detail.variants}}" wx:key="id" class="chip {{detail.id===item.id?'on':''}}" data-id="{{item.id}}" bindtap="open">{{item.spec}}</view>
+        </view>
+      </view>
+      <view class="sheet-action">
+        <view class="cost">
+          <text class="price">{{detail.note || '到手价 ¥'+detail.price}}</text>
+          <text class="was" wx:if="{{!detail.note && detail.discountPrice && detail.originalPrice}}">¥{{detail.originalPrice}}</text>
+        </view>
+        <button wx:if="{{!detail.note}}" bindtap="add" data-id="{{detail.id}}">加入购物车</button>
+      </view>
+    </block>
+  </view>
+</block>

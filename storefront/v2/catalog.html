@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>全部商品｜宠速星</title>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script type="module" src="/assets/ui.js"></script>
+</head>
+<body class="catalog-page">
+  <header class="catalog-header">
+    <div class="catalog-shell catalog-header-inner">
+      <div class="catalog-brand">
+        <a class="back-link" href="/" aria-label="返回宠速星首页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5m6 6-6-6 6-6"/></svg>
+        </a>
+        <h1>全部商品</h1>
+        <span class="catalog-wordmark" aria-hidden="true">宠速星</span>
+      </div>
+      <form class="search-form" id="search-form" action="/catalog" method="get" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+        <label class="sr-only" for="query">搜索商品、品牌或货号</label>
+        <input id="query" name="q" type="search" placeholder="搜你想要的" maxlength="100" autocomplete="off" enterkeyhint="search">
+        <button class="clear-query icon-button" id="clear-query" type="button" aria-label="清空搜索" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10m0-10L7 17"/></svg>
+        </button>
+        <button class="search-submit" type="submit">搜索</button>
+      </form>
+    </div>
+  </header>
+  <main class="catalog-shell catalog-layout">
+    <nav class="category-rail" aria-label="商品分类" id="categories">
+      <button class="category-button" type="button" data-category="" aria-pressed="true">全部</button>
+    </nav>
+    <section class="catalog-results" aria-labelledby="results-title">
+      <div class="result-head">
+        <h2 id="results-title" tabindex="-1">全部商品</h2>
+        <div class="result-actions">
+          <p class="result-count" id="result-count" role="status"></p>
+          <button class="want" id="ask">没找到想要的？告诉我们 ›</button>
+        </div>
+      </div>
+      <p id="list-message" class="list-message" role="status">正在加载商品…</p>
+      <div class="list-actions">
+        <button class="quiet-button" type="button" id="retry-list" hidden>重试</button>
+        <button class="quiet-button" type="button" id="reset-filters" hidden>清除筛选</button>
+      </div>
+      <ul class="product-list" id="items" aria-busy="true"></ul>
+      <div id="end" role="status"></div>
+      <noscript><p class="list-message">请启用 JavaScript 后重新打开页面。</p></noscript>
+    </section>
+  </main>
+  <!-- sheets -->
+</body>
+</html>

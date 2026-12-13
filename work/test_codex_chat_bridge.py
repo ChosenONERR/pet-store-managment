@@ -5,6 +5,7 @@ import pathlib
 import tempfile
 import json
 from types import SimpleNamespace
+from unittest.mock import patch
 
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -265,6 +266,48 @@ with tempfile.TemporaryDirectory(prefix="petstar-codex-usage-limit-") as temp_di
     assert recovered_preview["ok"] and not bridge.RATE_LIMIT_STATE_PATH.exists()
 
 print("Codex usage-limit preview replay contract OK")
+
+
+current_worker = {"ok": True, "version": bridge.RUNTIME_VERSION, "revision": bridge.RUNTIME_REVISION, "pid": 1002}
+old_worker = {"ok": True, "version": bridge.RUNTIME_VERSION, "pid": 1001}
+assert not bridge.runtime_is_current({**current_worker, "revision": "different-source"})
+assert not bridge.runtime_is_current({**current_worker, "version": "different-protocol"})
+assert not bridge.runtime_is_current(old_worker)
+
+with tempfile.TemporaryDirectory(prefix="petstar-codex-runtime-revision-") as temp_dir:
+    bridge.RUNTIME_START_LOCK_PATH = pathlib.Path(temp_dir) / "runtime.lock"
+    with patch.object(bridge, "_runtime_client", return_value=current_worker) as ping, patch.object(bridge.subprocess, "Popen") as spawn:
+        assert bridge.ensure_runtime_server() == current_worker
+        ping.assert_called_once_with({"op": "ping"}, 1.5)
+        spawn.assert_not_called()
+    with (
+        patch.object(bridge, "_runtime_client", side_effect=[old_worker, old_worker, {"ok": True, "stopping": True}, old_worker, current_worker]) as client,
+        patch.object(bridge.subprocess, "Popen") as spawn,
+        patch.object(bridge.time, "sleep"),
+    ):
+        assert bridge.ensure_runtime_server() == current_worker
+        assert [call.args[0]["op"] for call in client.call_args_list] == ["ping", "ping", "shutdown", "ping", "ping"]
+        spawn.assert_called_once()
+    with patch.object(bridge, "_runtime_client", side_effect=[old_worker, current_worker]) as client, patch.object(bridge.subprocess, "Popen") as spawn:
+        assert bridge.ensure_runtime_server() == current_worker
+        assert [call.args[0]["op"] for call in client.call_args_list] == ["ping", "ping"]
+        spawn.assert_not_called()
+    with (
+        patch.object(bridge, "_runtime_client", side_effect=[FileNotFoundError, FileNotFoundError, current_worker]),
+        patch.object(bridge.subprocess, "Popen") as spawn,
+    ):
+        assert bridge.ensure_runtime_server() == current_worker
+        spawn.assert_called_once()
+    with patch.object(bridge, "_runtime_client", side_effect=TimeoutError), patch.object(bridge.subprocess, "Popen") as spawn:
+        try:
+            bridge.ensure_runtime_server()
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("忙碌进程不能冒充已重载")
+        spawn.assert_not_called()
+
+print("Codex runtime revision replacement contract OK")
 
 
 schema = json.loads((PROJECT_ROOT / "agent" / "codex_response_schema.json").read_text(encoding="utf-8-sig"))

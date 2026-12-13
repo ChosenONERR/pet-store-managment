@@ -1708,10 +1708,14 @@ switch ($Action) {
         $effectiveDate = $Date.Date
         $matchedDailyOrderNo = $null
         $matchedDeliveryFee = 0.0
+        $matchedPlatformFee = $null
+        $matchedCustomerPay = $null
         if ($exactOrder.Count -eq 1) {
             $matchedDate = Convert-ToDateValue (Get-CellValue $exactOrder[0] 0)
             if ($null -ne $matchedDate) { $effectiveDate = $matchedDate.Date }
             $matchedDailyOrderNo = Get-CellValue $exactOrder[0] 16
+            $matchedPlatformFee = Convert-ToNullableNumber (Get-CellValue $exactOrder[0] 8)
+            $matchedCustomerPay = Convert-ToNullableNumber (Get-CellValue $exactOrder[0] 6)
             $existingDeliveryFee = Convert-ToNumber (Get-CellValue $exactOrder[0] 9)
             if ($null -ne $existingDeliveryFee -and $existingDeliveryFee -gt 0) { $matchedDeliveryFee = $existingDeliveryFee }
         }
@@ -1724,7 +1728,7 @@ switch ($Action) {
         }
         $newRow = @(); $newRow += ,@(
             (New-ValueCell (Convert-ToExcelSerial $effectiveDate)),(New-ValueCell $matchedDailyOrderNo),(New-ValueCell $Person),(New-ValueCell $OrderNo),
-            (New-ValueCell $null),(New-ValueCell $matchedDeliveryType),(New-ValueCell $null),(New-ValueCell $matchedDeliveryFee),
+            (New-ValueCell $matchedCustomerPay),(New-ValueCell $matchedDeliveryType),(New-ValueCell $matchedPlatformFee),(New-ValueCell $matchedDeliveryFee),
             @{formula="=IF(D$rowNumber=`"`",`"`",IFERROR(G$rowNumber*1,0)+IFERROR(H$rowNumber*1,0))"},
             (New-ValueCell '待恢复'),(New-ValueCell $null),(New-ValueCell $null),(New-ValueCell $Note)
         )
@@ -2756,6 +2760,16 @@ if ($Action -in @('AddIntervention','RemoveIntervention','ConfirmSelfDelivery','
         if ($null -ne $candidateDate) { $ledgerTargetMonth = [datetime]$candidateDate }
     }
     $ledgerResult = Invoke-DailyLedgerSync $ledgerTargetMonth
+    if ($Action -eq 'AddIntervention' -and $null -ne $matchedPlatformFee) {
+        $expenseSheet = if ($effectiveDate.Year -eq 2026) { "$($effectiveDate.Month)月支出" } else { "$($effectiveDate.Year)年$($effectiveDate.Month)月支出" }
+        $expenseRows = @(Get-LedgerSheetRows $expenseSheet 'A2:F1001' | Where-Object {
+            (Get-CellValue $_ 3) -eq $OrderNo -and (Get-CellValue $_ 1) -eq '补单平台扣款'
+        })
+        $actualFee = if ($expenseRows.Count -eq 1) { Convert-ToNullableNumber (Get-CellValue $expenseRows[0] 2) } else { $null }
+        if ($null -eq $actualFee -or [math]::Abs($actualFee - $matchedPlatformFee) -gt 0.005) {
+            throw "干预订单 $OrderNo 的平台扣款未同步到原月份支出，已停止提交"
+        }
+    }
 }
 if ($Action -eq 'SetSkuCost' -and $null -ne $explicitHistoricalOrderDate) {
     # 只有店主明确指定历史订单时才刷新其所属月份；普通 SKU 成本修改不得改写历史订单或简账。

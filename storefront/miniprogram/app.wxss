@@ -1,0 +1,61 @@
+page { background:#fff9ee; color:#302112; font-size:28rpx; line-height:1.5 }
+.mast,.bar { background:#ffcd28; padding:24rpx 32rpx 36rpx; border-radius:0 0 48rpx 48rpx }
+.bar { position:sticky; top:0; z-index:2; padding:18rpx 26rpx; border-radius:0 }
+.hero { font-size:76rpx; font-weight:900; letter-spacing:-3rpx; margin:12rpx 0 32rpx }
+.brand-sign { width:544rpx; height:141rpx; overflow:hidden; margin:20rpx auto 34rpx; border-radius:22rpx }
+.brand-sign image { width:134.8%; position:relative; left:-7.83%; transform:translateY(-8.5%); top:8.5% }
+.tile-photo { width:100%; height:268rpx; border-radius:20rpx; margin-bottom:12rpx }
+.title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.36 }
+.tile .sub,.results .sub { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.shop { display:flex; align-items:flex-start }
+.rail { position:sticky; top:122rpx; width:166rpx; height:calc(100vh - 122rpx); background:#f6eedc }
+.dept { padding:28rpx 12rpx; text-align:center; font-size:25rpx; overflow-wrap:anywhere }
+.dept.on { border-left:10rpx solid #ffcd28; background:#fff9ee }
+.results { flex:1; min-width:0; padding:0 16rpx 32rpx }
+.results .strip { margin:16rpx 0; padding:16rpx 22rpx; font-size:25rpx }
+.results .row { align-items:flex-start; padding:20rpx 14rpx }
+.cover { width:110rpx; height:110rpx; border-radius:16rpx; flex:none }
+.results .cover { width:150rpx; height:150rpx }
+.results .plus,.choose { float:right; width:62rpx; height:62rpx; line-height:62rpx; text-align:center }
+.choose { font-size:23rpx; width:104rpx; border-radius:40rpx; background:#ffcd28 }
+.results .was { display:block; margin:0 }
+.gallery { width:100%; height:36vh; overflow:hidden; margin-bottom:24rpx }
+.gallery image { display:block; width:100%; height:100% }
+.sheet { display:flex; flex-direction:column; max-height:94vh; box-sizing:border-box; overflow-wrap:anywhere }
+.sheet-content { min-height:0; overflow-y:auto; overscroll-behavior:contain }
+.sheet-content .compact { height:29vh }
+.sheet-action { flex:none; display:flex; align-items:center; gap:20rpx; padding-top:22rpx; border-top:2rpx solid #f5e6cc }
+.sheet-action .cost { flex:1; min-width:0 }
+.sheet-action .was { display:block; padding:0; margin:0 }
+.sheet-action button { flex:none; width:310rpx; margin:0; font-size:30rpx; line-height:88rpx }
+.sheet .heading { font-size:32rpx; line-height:1.4 }
+.sheet .exit { flex:none; background:#fff1cc; border-radius:32rpx; font-size:24rpx; width:96rpx; text-align:center; padding:14rpx 0; margin:0 0 12rpx auto }
+.star { font-size:40rpx; vertical-align:top; padding-left:6rpx }
+.eyebrow { font-size:24rpx; font-weight:700; letter-spacing:2rpx }
+.search { background:white; border:3rpx solid #302112; border-radius:60rpx; padding:0 32rpx; height:86rpx }
+.body { padding:30rpx 28rpx 72rpx }
+.chips,.tiles,.row,.strip,.plus { display:flex; align-items:center; gap:16rpx }
+.chips,.tiles { flex-wrap:wrap; margin:24rpx 0 }
+.chip { background:#fff; padding:18rpx 22rpx; border-radius:30rpx; font-weight:600; box-shadow:0 3rpx #f5e6cc }
+.strip { background:#ffedba; margin:34rpx 0; padding:28rpx 24rpx; border-radius:18rpx; justify-content:space-between; font-weight:700 }
+.heading { font-size:40rpx; font-weight:800; margin:28rpx 0 18rpx }
+.tile,.row { border-radius:24rpx; background:white; padding:20rpx; box-sizing:border-box; font-weight:600; overflow-wrap:anywhere }
+.tiles { align-items:stretch }
+.tile { width:48% }
+.tile .title { min-height:2.72em }
+.row { margin:16rpx 0; padding:32rpx 18rpx }
+.info { flex:1; min-width:0 }
+.pic { text-align:center; background:#fff1cc; padding:28rpx 12rpx; font-size:80rpx; border-radius:18rpx; margin-bottom:16rpx }
+.tile:nth-child(3n+2) .pic { background:#e2f4ee }
+.row .pic { width:126rpx; margin:0; font-size:64rpx }
+.sub,.was { font-size:24rpx; color:#786a5b; font-weight:400; margin:12rpx 0 }
+.was { text-decoration:line-through; padding-left:10rpx }
+.price { color:#cf3817; font-weight:800; font-size:32rpx }
+.badge { background:#ffebe1; color:#ac310d; font-size:20rpx; border-radius:8rpx; margin-left:8rpx; padding:2rpx 8rpx }
+.plus,.on,button { background:#ffcd28; color:#302112; font-weight:bold }
+.plus { width:76rpx; height:76rpx; border-radius:50%; justify-content:center; font-size:36rpx }
+button { margin-top:28rpx; border-radius:48rpx }
+.mask,.sheet { position:fixed; bottom:0; left:0; right:0; z-index:3 }
+.mask { top:0; background:rgba(20,12,4,.42) }
+.sheet { background:white; border-radius:44rpx 44rpx 0 0; padding:24rpx 30rpx 28rpx }
+textarea { width:100%; box-sizing:border-box; background:white; padding:28rpx; border-radius:22rpx; margin-top:30rpx }

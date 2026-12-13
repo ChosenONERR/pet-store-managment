@@ -398,19 +398,66 @@ function Set-FinanceTransactionStatus($Context, [string]$Status, [string]$ErrorM
     }
 }
 
+function Restore-VerifiedFinanceRanges([object[]]$Entries,[hashtable]$WorkbookTokens,[string]$LarkCli) {
+    $count = 0
+    foreach ($group in @($Entries | Group-Object workbook)) {
+        $bookKey = [string]$group.Name
+        if (-not $WorkbookTokens[$bookKey]) { throw "定向回滚缺少工作簿映射：$bookKey" }
+        $token = [string]$WorkbookTokens[$bookKey]
+        $ranges = @($group.Group)
+        $clearValidated = $false
+        $writeValidated = $false
+        for ($start=0; $start -lt $ranges.Count; $start+=20) {
+            $batch = @($ranges | Select-Object -Skip $start -First 20)
+            $clear = @($batch | Where-Object { $_.clear_content -eq $true } | ForEach-Object { "$($_.sheet)!$($_.range)" })
+            if ($clear.Count -gt 0) {
+                $payload = ConvertTo-Json -InputObject $clear -Compress
+                if (-not $clearValidated) {
+                    $null = $payload | & $LarkCli sheets +cells-batch-clear --as user --spreadsheet-token $token --ranges - --scope content --dry-run --format json
+                    if ($LASTEXITCODE -ne 0) { throw "定向回滚清空预演未通过：$bookKey" }
+                    $clearValidated = $true
+                }
+            }
+            $ops = @($batch | ForEach-Object { @{shortcut='+cells-set';input=@{sheet_name=[string]$_.sheet;range=[string]$_.range;cells=@($_.cells)}} })
+            $writePayload = ConvertTo-Json -InputObject $ops -Depth 50 -Compress
+            if (-not $writeValidated) {
+                $null = $writePayload | & $LarkCli sheets +batch-update --as user --spreadsheet-token $token --operations - --dry-run --format json
+                if ($LASTEXITCODE -ne 0) { throw "定向回滚写入预演未通过：$bookKey" }
+                $writeValidated = $true
+            }
+            if ($clear.Count -gt 0) {
+                $raw = $payload | & $LarkCli sheets +cells-batch-clear --as user --spreadsheet-token $token --ranges - --scope content --yes --format json | Out-String
+                if ($LASTEXITCODE -ne 0 -or -not ($raw | ConvertFrom-Json).ok) { throw "定向回滚清空失败：$bookKey，第 $($start+1) 项起；原记录保留" }
+            }
+            $raw = $writePayload | & $LarkCli sheets +batch-update --as user --spreadsheet-token $token --operations - --yes --format json | Out-String
+            if ($LASTEXITCODE -ne 0 -or -not ($raw | ConvertFrom-Json).ok) { throw "定向回滚写入失败：$bookKey，第 $($start+1) 项起；原记录保留" }
+            $count += $batch.Count
+        }
+    }
+    return $count
+}
+
 function Invoke-FinanceTransactionRollback(
     $Context,
     [hashtable]$WorkbookTokens,
     [string]$LarkCli,
-    [string]$ErrorMessage
+    [string]$ErrorMessage,
+    # A scoped repair may supply the already compared subset, but may not
+    # compact the original journal before its own readback is successful.
+    [object[]]$VerifiedRestoreEntries,
+    [scriptblock]$VerifyRestored
 ) {
     if ($null -eq $Context) { return [pscustomobject]@{ok=$true;status='not_started';transaction_id=$null} }
     $journal = Read-FinanceTransactionJournal $Context.path
     if ($null -eq $journal) { throw "经营事务日志丢失：$($Context.id)" }
     if ([string]$journal.status -eq 'committed') { throw "已提交事务禁止回滚：$($Context.id)" }
     if ([string]$journal.status -eq 'rolled_back') { return [pscustomobject]@{ok=$true;status='rolled_back';transaction_id=$Context.id;restored=0} }
+    $scoped = $PSBoundParameters.ContainsKey('VerifiedRestoreEntries')
+    if ($scoped -ne ($null -ne $VerifyRestored)) { throw '定向恢复必须同时提供已比对范围和回读校验。' }
     try {
-        $entries = @($journal.entries)
+        if ($scoped -and $journal.PSObject.Properties['refund_state_before']) { throw '含退款状态的事务不能用仅恢复部分单元格的路径' }
+        $entries = if ($scoped) { @() } else { @($journal.entries) }
+        $entries = @($entries | Where-Object { $null -ne $_ })
         [array]::Reverse($entries)
         $restored = 0
         $restoredChunks = 0
@@ -457,6 +504,11 @@ function Invoke-FinanceTransactionRollback(
                 $restoredChunks++
             }
             $restored++
+        }
+        if ($scoped) {
+            $restored = Restore-VerifiedFinanceRanges $VerifiedRestoreEntries $WorkbookTokens $LarkCli
+            $restoredChunks = $restored
+            $null = & $VerifyRestored
         }
         if ($journal.PSObject.Properties['refund_state_before']) {
             Write-FinanceJournalAtomically (Join-Path $Context.state_root 'refund_adjustments.json') ([string]$journal.refund_state_before)

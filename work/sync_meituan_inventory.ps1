@@ -41,6 +41,29 @@ $downloadSource = if ($InventoryPath) { 'provided_file' } else { 'new_export' }
 $degraded = $false
 $exportError = $null
 $exportInfo = $null
+$catalogEvidence = $null
+
+function Get-CatalogDownloadEvidence($Observation, [string]$Path, [datetime]$Day) {
+    if ($null -eq $Observation -or $Observation.version -ne 1) { return $null }
+    $file = Get-Item -LiteralPath $Path -ErrorAction Stop
+    $digest = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    # Explicit allowlist: the exporter object also contains a private download URL.
+    return [pscustomobject]@{
+        version = 1
+        batch_date = $Day.ToString('yyyy-MM-dd')
+        completed_at = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        size_bytes = $file.Length
+        sha256 = $digest
+        task_fingerprint = $Observation.task_fingerprint
+        submission_fingerprint = $Observation.submission_fingerprint
+        same_store = $Observation.same_store
+        single_new = $Observation.single_new
+        task_time = $Observation.task_time
+        page_products = $Observation.page_products
+        dialog_products = $Observation.dialog_products
+        scope = $Observation.scope
+    }
+}
 
 function Get-ZipEntryText([System.IO.Compression.ZipArchive]$Zip, [string]$Name) {
     $entry = $Zip.GetEntry($Name)
@@ -204,6 +227,12 @@ if (-not $InventoryPath) {
                 $curlOutput = @(& curl.exe --fail --location --silent --show-error --connect-timeout 30 --max-time 180 --retry 3 --retry-delay 2 --retry-all-errors ([string]$exportInfo.downloadUrl) --output $partialPath 2>&1 | ForEach-Object { [string]$_ })
                 if ($LASTEXITCODE -ne 0) { throw "库存文件下载失败：$($curlOutput -join ' ')" }
                 if (-not (Test-XlsxIntegrity $partialPath)) { throw '库存下载结果不是完整的XLSX文件，未覆盖现有库存文件' }
+                try {
+                    $catalogEvidence = Get-CatalogDownloadEvidence $exportInfo.catalogEvidence $partialPath $snapshotDate
+                } catch {
+                    # Evidence is not a reason to retry a successful inventory download.
+                    $catalogEvidence = $null
+                }
                 Move-Item -LiteralPath $partialPath -Destination $InventoryPath -Force
             }
         }
@@ -297,6 +326,7 @@ $finalResult = [pscustomobject]@{
     missing_codes = $uncoded.Count
     snapshot_date = $snapshotDate.ToString('yyyy-MM-dd')
     source = $downloadSource
+    catalog_evidence = $catalogEvidence
     degraded = $degraded
     export_attempts = if ($exportInfo) { $exportInfo.totalAttempts } else { $null }
     export_recovered = if ($exportInfo) { [bool]$exportInfo.recovered } else { $false }

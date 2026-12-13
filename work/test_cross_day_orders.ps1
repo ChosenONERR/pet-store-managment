@@ -45,6 +45,28 @@ foreach($fixture in @(
     Check ($newItemOrderNumbers.Count -eq [int]$fixture.reset) 'Reactivation did not scope cost initialization to one order'
 }
 Check ($orderSource -match 'Status = Get-CellValue \$row 3' -and $orderSource -match 'affected_dates =') 'Snapshot status or affected dates not transported'
+. (Join-Path $root 'agent/intervention_record.ps1')
+$first = $orderSource.IndexOf('$affectedMonthKeys =')
+$last = $orderSource.IndexOf('if ($dataChanged) {', $first)
+Check ($first -ge 0 -and $last -gt $first) 'Missing production intervention scoping block'
+$scopeBlock = $orderSource.Substring($first,$last-$first)
+$fixtureId = '1000000000000000001'
+$novemberSerial = ([datetime]'2026-11-30').ToOADate().ToString([Globalization.CultureInfo]::InvariantCulture)
+$decemberSerial = ([datetime]'2026-12-01').ToOADate().ToString([Globalization.CultureInfo]::InvariantCulture)
+$summaryById = [ordered]@{}
+$summaryById[$fixtureId] = [pscustomobject]@{OrderDate='2026-11-30'}
+foreach ($scenario in @('fee-only','unchanged','moved')) {
+    $existingInterventionByOrder = @{}
+    $existingInterventionByOrder[$fixtureId] = [ordered]@{order_no=$fixtureId;date_time=$novemberSerial;platform_fee=''}
+    $desiredValue = if ($scenario -eq 'unchanged') {''} else {'4.16'}
+    $desiredDate = if ($scenario -eq 'moved') {$decemberSerial} else {$novemberSerial}
+    $desiredInterventionBusinessRecords = @([ordered]@{order_no=$fixtureId;date_time=$desiredDate;platform_fee=$desiredValue})
+    $changedOrderNumbers = [Collections.Generic.HashSet[string]]::new()
+    Invoke-Expression $scopeBlock
+    Check ($changedOrderNumbers.Contains($fixtureId) -eq ($scenario -ne 'unchanged')) "Wrong intervention change decision: $scenario"
+    Check ($affectedMonthKeys.Contains('2026-11') -eq ($scenario -ne 'unchanged')) 'Known fee did not refresh November'
+    Check ($affectedMonthKeys.Contains('2026-12') -eq ($scenario -eq 'moved')) 'Either missed new month or refreshed unrelated current month'
+}
 foreach($name in @('Get-CellValue','Convert-ToNumber','Test-RowDate','Get-DailyNetProfit','Format-DailyProfitDetails','Format-CrossDayCorrection')){
     $f=$run.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     Check ($null -ne $f) "Missing $name"

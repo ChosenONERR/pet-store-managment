@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>店内找货 | 宠速星</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="storefront.css">
+  <script defer src="catalog.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <svg class="icon-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-paw" viewBox="0 0 24 24"><path fill="currentColor" d="M11.9 10.6c-2.5 0-3.2 2.1-5.6 4.1-2.7 2.3-.7 5.6 2 4.6l2.3-.9c.8-.3 1.8-.3 2.6 0l2.4.9c2.7 1 4.6-2.3 1.9-4.6-2.3-2-3.1-4.1-5.6-4.1Z"/><ellipse cx="4.5" cy="10.5" rx="1.8" ry="2.5" transform="rotate(-28 4.5 10.5)" fill="currentColor"/><ellipse cx="9" cy="6.8" rx="1.8" ry="2.5" transform="rotate(-12 9 6.8)" fill="currentColor"/><ellipse cx="15" cy="6.8" rx="1.8" ry="2.5" transform="rotate(12 15 6.8)" fill="currentColor"/><ellipse cx="19.5" cy="10.5" rx="1.8" ry="2.5" transform="rotate(28 19.5 10.5)" fill="currentColor"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="5.9"/><path d="m15 15 4 4"/></symbol>
+    <symbol id="i-location" viewBox="0 0 24 24"><path d="M18 10c0 4.4-6 9-6 9s-6-4.6-6-9a6 6 0 1 1 12 0Z"/><circle cx="12" cy="10" r="1.8"/></symbol>
+    <symbol id="i-detail" viewBox="0 0 24 24"><path d="M7 6h10M7 12h10M7 18h6"/></symbol>
+    <symbol id="i-grain" viewBox="0 0 48 48"><path d="M14 9h20l-2 7 4 21c0 2-1 3-3 3H15c-2 0-3-1-3-3l4-21-2-7Zm2 7h16m-8 18V23m0 6c-4 0-6-2-6-5 4 0 6 2 6 5Zm0 0c4 0 6-2 6-5-4 0-6 2-6 5Z"/></symbol>
+    <symbol id="i-treat" viewBox="0 0 48 48"><path d="m16 15-5 5 4 5-1 6 8 1 10-10 10-2-3-7-8 2-4-4-5 4-6 0Z" transform="rotate(-15 24 24)"/><path d="m18 35 12 2"/></symbol>
+    <symbol id="i-box" viewBox="0 0 48 48"><path d="m9 17 15-7 15 7v17l-15 7-15-7V17Zm0 0 15 7 15-7M24 24v17m-7-28 15 7v5"/></symbol>
+    <symbol id="i-spray" viewBox="0 0 48 48"><path d="M16 23h16v16H16zm3 0v-7h10v7m-6-7V10h10m-4 0v6m7-6 3-2m-3 4 3 2"/></symbol>
+    <symbol id="i-pad" viewBox="0 0 48 48"><path d="M10 13h27v21H10zm4 4h19v13H14zm7 6h5m-2-2v4M8 38h26"/></symbol>
+    <symbol id="i-can" viewBox="0 0 48 48"><ellipse cx="24" cy="15" rx="13" ry="4"/><path d="M11 15v17c0 6 26 6 26 0V15m-18 8h10m-9 5h8"/></symbol>
+  </svg>
+  <a class="skip" href="#query">跳到找货</a>
+  <div class="page">
+    <header class="mast">
+      <span class="wordmark"><svg aria-hidden="true"><use href="#i-paw"/></svg>宠速星<span class="shop-label">宠物用品店</span></span>
+      <span class="preview-tag" id="preview-tag">样本非实时</span>
+    </header>
+    <main>
+      <section class="find" aria-labelledby="find-title">
+        <h1 id="find-title">店内<mark>找货</mark></h1>
+        <p class="intro">搜商品、品牌或四位货号，到店按货架找。</p>
+        <form id="search-form" role="search" autocomplete="off">
+          <label class="visually-hidden" for="query">搜商品、品牌或货号</label>
+          <div class="search-box">
+            <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input type="search" id="query" maxlength="64" placeholder="例如：猫粮、鲜朗、5023" enterkeyhint="search">
+            <button id="clear" type="button" hidden>清空</button>
+          </div>
+        </form>
+        <div class="browse" aria-label="商品分类" id="categories"></div>
+      </section>
+      <section class="results" aria-labelledby="results-title">
+        <div class="results-top">
+          <div class="result-title"><h2 id="results-title">商品列表</h2><span id="result-count" role="status" aria-live="polite">正在读入商品</span></div>
+          <label class="stock-toggle"><input type="checkbox" id="in-stock"> 只看有货</label>
+        </div>
+        <ul id="items" class="items"></ul>
+        <nav id="pagination" class="pagination" aria-label="商品列表分页" hidden>
+          <button id="previous-page" type="button" aria-controls="items">上一页</button>
+          <span id="page-number"></span>
+          <button id="next-page" type="button" aria-controls="items">下一页</button>
+        </nav>
+        <div id="empty" class="empty" hidden>
+          <p class="empty-title">没有找到符合条件的商品</p>
+          <p>试试完整货号，或清除筛选再找。</p>
+          <button id="reset" type="button">清除筛选</button>
+        </div>
+        <noscript><p class="empty">当前浏览器没有启用 JavaScript，无法使用搜索。</p></noscript>
+      </section>
+    </main>
+  </div>
+  <template id="item-template">
+    <li class="item">
+      <div class="thumb" aria-hidden="true"><svg class="stock-illustration"><use/></svg></div>
+      <div class="description">
+        <h3></h3>
+        <p class="spec"></p>
+        <div class="where"><b class="code"></b><span class="shelf"><svg class="icon" aria-hidden="true"><use href="#i-location"/></svg><span></span></span></div>
+      </div>
+      <div class="item-end">
+        <span class="availability"></span><p class="price"></p><p class="price-type"></p>
+        <button type="button" class="details" title="看规格与价格说明"><svg class="icon" aria-hidden="true"><use href="#i-detail"/></svg><span>详情</span></button>
+      </div>
+    </li>
+  </template>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-inner">
+      <form method="dialog" class="dialog-close"><button type="submit" autofocus>关闭</button></form>
+      <h2 id="detail-title"></h2><p id="detail-spec" class="muted"></p>
+      <fieldset id="detail-variants" class="variant-picker" hidden>
+        <legend>选择规格</legend>
+        <div id="detail-variant-options"></div>
+      </fieldset>
+      <figure id="detail-gallery" class="detail-gallery" hidden>
+        <img id="detail-photo" class="detail-photo" alt="" decoding="async">
+        <p id="detail-photo-error" class="muted" hidden>这张图片暂时无法显示。</p>
+        <figcaption id="detail-gallery-controls" class="gallery-controls" hidden>
+          <button id="detail-photo-prev" type="button" aria-label="看上一张商品图">上一张</button>
+          <span id="detail-photo-count" role="status"></span>
+          <button id="detail-photo-next" type="button" aria-label="看下一张商品图">下一张</button>
+        </figcaption>
+      </figure>
+      <dl aria-live="polite"><dt>找货位置</dt><dd id="detail-shelf"></dd><dt id="detail-price-label">买一个的价格</dt><dd id="detail-price"></dd><dt>库存快照</dt><dd id="detail-stock"></dd></dl>
+    </div>
+  </dialog>
+</body>
+</html>

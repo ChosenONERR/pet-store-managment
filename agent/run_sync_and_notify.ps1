@@ -1213,7 +1213,30 @@ function Limit-Text([string]$Value, [int]$Length) {
     return $Value.Substring(0, $Length - 1) + '…'
 }
 
+function Get-LarkSyncFailureKind([string]$Reason) {
+    if ($Reason -match 'token_missing|need_user_authorization|飞书用户凭据暂时不可用：user_status=missing|(?:飞书|lark).*(?:refresh.*(?:expired|missing)|not_authorized)') { return 'user-authorization' }
+    if ($Reason -match '飞书用户凭据暂时不可用|飞书最小只读探针失败') { return 'read-unavailable' }
+    return ''
+}
+
+function Format-SyncFailureReason([string]$Reason) {
+    switch (Get-LarkSyncFailureKind $Reason) {
+        'user-authorization' {
+            if ($Reason -match '回滚尚未完成|未恢复的经营事务|回滚写入失败') {
+                return '飞书用户授权缺失，上次经营表写入尚未恢复。系统已暂停新的账务写入。'
+            }
+            return '后台读取不到飞书用户授权，本次同步未完成。'
+        }
+        'read-unavailable' { return '飞书经营表暂时无法读取，系统已停止本次同步，未将本次读取失败判为授权过期。' }
+        default { return $Reason }
+    }
+}
+
 function Get-FailureGuidance([string]$Reason) {
+    switch (Get-LarkSyncFailureKind $Reason) {
+        'user-authorization' { return '请重新完成飞书用户授权，不需要重新登录美团。授权恢复后，系统会先处理未恢复的账务事务，再继续同步。' }
+        'read-unavailable' { return '系统会重试只读检查；若下一整点仍失败，请检查飞书授权及网络。' }
+    }
     if ($Reason -match 'MEITUAN_CDP_AUTH_REQUIRED') { return '这是新的 Chrome 实例尚未完成 Allow，不是美团登录失效。系统已主动发起一次连接；请点击 Allow，或打开 chrome://inspect/#remote-debugging 允许当前实例。完成后看门狗会在 5 分钟内自动重连并补跑，不需要等下一整点。' }
     if ($Reason -match 'MEITUAN_STORE_CONTEXT_REQUIRED|MEITUAN_BOUND_PROFILE_UNAVAILABLE|MEITUAN_STORE_IDENTITY_UNVERIFIED') { return '系统只使用已绑定的 Chrome 资料“人员 1”。请打开该资料并确认进入“宠速星宠物用品店”后台；系统不会检查其他 Chrome 账户。' }
     if ($Reason -match 'CDP|remote debugging|远程调试') { return '请保持 Chrome 打开，并确认 chrome://inspect/#remote-debugging 中已允许远程调试。' }
@@ -1251,7 +1274,7 @@ function Build-Card($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
                             tag = 'column'; width = 'weighted'; weight = 1; background_style = 'red-50'; padding = '12px'; vertical_spacing = '4px'
                             elements = @(
                                 [ordered]@{ tag = 'markdown'; content = '**同步未完成**' },
-                                [ordered]@{ tag = 'markdown'; content = (Limit-Text $FailureReason 260); text_size = 'normal' }
+                                [ordered]@{ tag = 'markdown'; content = (Limit-Text (Format-SyncFailureReason $FailureReason) 260); text_size = 'normal' }
                             )
                         })
                     },
@@ -1419,7 +1442,7 @@ function Build-Card($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
 function Build-Message($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
     $modeName = switch ($Mode) { 'midday' { '定时' }; 'reminder' { '补录提醒' }; 'night' { '日结' }; default { '手动' } }
     if (-not $Succeeded) {
-        return "【宠速星经营助手｜同步失败】`n时间：$([datetime]::Now.ToString('yyyy-MM-dd HH:mm'))`n原因：$FailureReason`n处理：$(Get-FailureGuidance $FailureReason)`n系统没有修改任何美团订单或库存。"
+        return "【宠速星经营助手｜同步失败】`n时间：$([datetime]::Now.ToString('yyyy-MM-dd HH:mm'))`n原因：$(Format-SyncFailureReason $FailureReason)`n处理：$(Get-FailureGuidance $FailureReason)`n系统没有修改任何美团订单或库存。"
     }
     if ($Mode -eq 'reminder') {
         $lines = [Collections.Generic.List[string]]::new()

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>宠速星宠物用品店｜环常南路店</title>
+  <link rel="stylesheet" href="/assets/tokens.css">
+  <link rel="stylesheet" href="/assets/ui.css">
+  <script type="module" src="/assets/ui.js"></script>
+</head>
+<body class="home-page">
+  <header class="shop">
+    <div class="home-shell">
+      <div class="shop-sign">
+        <h1><span class="sr-only">宠速星宠物用品店</span></h1>
+        <span class="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>环常南路店</span>
+      </div>
+      <form class="search-form" action="/catalog" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
+        <input type="search" name="q" aria-label="搜索商品" placeholder="搜你想要的" maxlength="100" enterkeyhint="search">
+        <button class="search-submit">搜索</button>
+      </form>
+    </div>
+  </header>
+  <main class="home-shell">
+    <nav class="shortcuts" aria-label="商品分类">
+      <a href="/catalog?category=猫粮"><span class="shortcut s0" aria-hidden="true"></span>猫粮</a>
+      <a href="/catalog?category=狗粮"><span class="shortcut s1" aria-hidden="true"></span>狗粮</a>
+      <a href="/catalog?category=猫零食"><span class="shortcut s2" aria-hidden="true"></span>猫零食</a>
+      <a href="/catalog?category=狗零食"><span class="shortcut s3" aria-hidden="true"></span>狗零食</a>
+      <a href="/catalog?category=猫砂"><span class="shortcut s4" aria-hidden="true"></span>猫砂</a>
+      <a href="/catalog?category=营养"><span class="shortcut s5" aria-hidden="true"></span>营养</a>
+      <a href="/catalog?category=猫咪玩具"><span class="shortcut s6" aria-hidden="true"></span>猫玩具</a>
+      <a href="/catalog"><span class="shortcut s7" aria-hidden="true"></span>全部</a>
+    </nav>
+    <a href="/survey" class="request-link">
+      <span class="letter" aria-hidden="true">♡</span>
+      <span><b>告诉我们您的需求</b><small>想买什么？我们来备货</small></span>
+      <span class="arrow" aria-hidden="true">→</span>
+    </a>
+    <section class="hot">
+      <div class="shop-heading"><h2>店铺热销</h2><a href="/catalog">全部商品 ›</a></div>
+      <p id="hot-message" role="status">正在加载商品…</p>
+      <ul class="picks" id="picks"></ul>
+    </section>
+  </main>
+  <!-- sheets -->
+</body>
+</html>

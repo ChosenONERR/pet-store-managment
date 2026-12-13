@@ -97,6 +97,31 @@ try {
     Complete-FinanceTransaction $recovered
     Close-FinanceTransaction $recovered
 
+    Write-FakeState $before
+    $scoped = New-FinanceTransaction $stateRoot 'scoped-test' 'scoped-test'
+    Register-FinanceRangeBeforeImage $scoped 'source' 'source' 'Sheet1' 'A1:B2' $fakeCli
+    $badCheck = Invoke-FinanceTransactionRollback $scoped @{source='source'} $fakeCli 'fixture' -VerifiedRestoreEntries @() -VerifyRestored { throw 'readback fixture failed' }
+    $scopedJournal = Read-FinanceTransactionJournal $scoped.path
+    if ($badCheck.ok -or $scopedJournal.status -ne 'rollback_pending' -or @($scopedJournal.entries).Count -ne 1) { throw 'Failed readback compacted the original rollback journal' }
+    $goodCheck = Invoke-FinanceTransactionRollback $scoped @{source='source'} $fakeCli 'fixture' -VerifiedRestoreEntries @() -VerifyRestored { }
+    if (-not $goodCheck.ok -or $goodCheck.restored -ne 0 -or @((Read-FinanceTransactionJournal $scoped.path).entry_manifest).Count -ne 1) { throw 'Verified empty diff failed to finalize the original journal without writing cells' }
+    Close-FinanceTransaction $scoped
+
+    $script:scopedCalls = [Collections.Generic.List[object]]::new()
+    function Invoke-FakeScopedCli {
+        $body = ($input | Out-String) | ConvertFrom-Json
+        $script:scopedCalls.Add([pscustomobject]@{action=$args[1];dry=('--dry-run' -in $args);confirmed=('--yes' -in $args);body=@($body)})
+        $global:LASTEXITCODE = 0
+        '{"ok":true}'
+    }
+    $scopedBlocks = @(
+        [pscustomobject]@{workbook='source';sheet='Sheet1';range='A1:A1';clear_content=$false;cells=(,(,@{value='value'}))},
+        [pscustomobject]@{workbook='source';sheet='Sheet1';range='B1:B1';clear_content=$true;cells=(,(,@{value=''}))}
+    )
+    $scopedWrites = Restore-VerifiedFinanceRanges $scopedBlocks @{source='source'} 'Invoke-FakeScopedCli'
+    if ($scopedWrites -ne 2 -or $script:scopedCalls.Count -ne 4 -or -not $script:scopedCalls[0].dry -or -not $script:scopedCalls[1].dry -or -not $script:scopedCalls[2].confirmed -or -not $script:scopedCalls[3].confirmed) { throw 'Scoped commands were not previewed before writes' }
+    if ($script:scopedCalls[2].body.Count -ne 1 -or $script:scopedCalls[2].body[0] -ne 'Sheet1!B1:B1' -or $script:scopedCalls[3].body.Count -ne 2 -or $script:scopedCalls[3].body[0].input.cells[0][0].value -ne 'value') { throw 'Scoped commands changed a non-blank cell via clear or lost a typed value' }
+
     $refundFile = Join-Path $stateRoot 'refund_adjustments.json'
     $refundBefore = '{"version":1,"events":[{"record_id":"previous"}]}'
     $refundChanged = '{"version":1,"events":[{"record_id":"temporary"}]}'
@@ -109,7 +134,7 @@ try {
     if (-not $refundRollback.ok -or [IO.File]::ReadAllText($refundFile) -cne $refundBefore -or
         (Read-FinanceTransactionJournal $refundTx.path).PSObject.Properties['refund_state_before']) { throw 'Local refund state not restored and compacted' }
     Close-FinanceTransaction $refundTx
-    [ordered]@{ok=$true;rollback='clear-then-restored';real_column_coordinates='A-B-supported';live_one_row_shape='preserved';nested_context='parent-preserved';commit='event-after-commit';stale_recovery='before-new-write';rollback_pending='blocks-and-recovers';local_refund_state='rollback-with-ledger';global_lock='single-mutation-path'} | ConvertTo-Json -Compress
+    [ordered]@{ok=$true;rollback='clear-then-restored';real_column_coordinates='A-B-supported';live_one_row_shape='preserved';nested_context='parent-preserved';commit='event-after-commit';stale_recovery='before-new-write';rollback_pending='blocks-and-recovers';scoped_readback='before-finalization';scoped_batches='preview-and-clear-blank-only';local_refund_state='rollback-with-ledger';global_lock='single-mutation-path'} | ConvertTo-Json -Compress
 } finally {
     Remove-Item Env:PETSTAR_FAKE_LARK_STATE -ErrorAction SilentlyContinue
     Remove-Item Env:PETSTAR_FAKE_LARK_FAIL_BATCH -ErrorAction SilentlyContinue
