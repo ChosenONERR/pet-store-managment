@@ -1,6 +1,41 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-14 小程序购物与顾客心愿
+
+- 以下状态覆盖旧版“仅内存试填”的说明。经营驾驶舱是飞书电子表格，已为原工作簿新增第 15 个页签“顾客心愿”，表头、样式及公式已回读检查；不新建多维表格。存提交时间、留言、私信状态、心愿编号。未向店主发测试私信，未录入样例。页签当前容量 2000 条，满时停止写入，不覆盖或清理历史。
+- agent/wish_receiver.mjs 限店主在 Windows 本机显式运行 node agent/wish_receiver.mjs --live-local；不随经营日结启动，不得转发公网。微信开发工具用 local=1&wishes=1 进入 pages/wish，经 need_guard.js 和 source.js 提交到 127.0.0.1:11697 的 POST /api/wishes。仅这一路接受真实留言。先通过 pwsh 和 wish_sheet.ps1 -Append 写表确认；依赖 notify_storefront_owner.mjs 的 sendPrivate、已绑定的店主身份与飞书 CLI 私聊，收回执后 -Sent 更新该行。未确认保留待发送，原页面重试复用编号，不能当成送达；关闭页面后需人工核对待发送行，暂无后台重投。不记录留言到运行日志，不自动执行留言，无读取接口。agent/wish_receiver.test.mjs 只在临时回环端口模拟飞书。
+- app.json 的 custom-tab-bar 按当前页和本机件数刷新。购物车和心愿页通过微信客服入口联系，未嵌入私人二维码。微信开发工具副本 outputs/xingban_mini_local 已同步 23 个白名单文件，项目配置不变。node storefront/v2/trial_phone_build.mjs --check（或加 --team）仅检查手机包，不写入、不上传，手机仍只读且不含本机心愿提交地址。接通手机前需受保护的 HTTPS 接收服务与真实双送验收。
+
+- agent/wish_sheet.ps1 依赖 todo_store、finance_transaction、原工作簿私有元数据、当前用户飞书 CLI。默认仅预检；-Init 显式一次性初始化新页签“顾客心愿”，不可盲目重跑；记录按编号串行追加，单独确认私信，写后读回与公式检查。不得编辑其他表或读取对外返回顾客原文。
+- 首页与商品列表 pages/home、catalog 读 source 的分页和详情，数量及底栏件数来自同一购物车；顶部地址在地图点位确认前仅复制。trial_phone_build 的后续副本为 outputs/xingban_phone_preview_20261214_r3/，仍为白名单且不含私密资料，不自动清理；未授权上传或发布。
+
+- 本轮任务、限制及各阶段验收见 design/mini_store_tasks.md，接续开发必读。storefront/miniprogram/app.js、basket.js 和 pages/cart 由页面进入、网络恢复、手动加减触发。仅本机按来源读写数量与购物车展示快照，缓存价不可充当现价；顾客主动复制带货号的清单，不发单、不付款、不碰库存。
+
 本文件是新电脑、新 Codex 会话和维护人员接手本项目时的**统一入口**。它说明系统由什么组成、数据在哪里、每个脚本做什么，以及哪些脚本不能随意重跑。
+
+## 2026-12-14 微信免费云开发接入（本机验证阶段）
+
+- 店主授权单个独立免费内测环境和已核验商品展示资料。仅允许验证通过后上传开发版本并设为体验版。未确认免费的套餐、按量计费、自动续费、提审、发布均不在范围内。
+- `storefront/v2/trial_wx_reader.mjs`：trialReader 是私有事件云函数的读取逻辑，依赖 cloud_catalog、shop_index、已固定摘要的展示清单、门头及私有读图函数；需接入服务端 getWXContext 和独立成员准入检查，未配置不得部署。逐次核对应用和成员，仅返回商品分页、详情和指定图片，不读经营表、不写数据、不开 HTTP 触发器。不能用客户端传入的身份或仅凭体验版标记放行。不得将私有清单和图片放进小程序代码包。
+- `node --test storefront/v2/trial_wx_reader.test.mjs` 运行合成身份与图片校验，覆盖跨应用、伪造身份、撤权、价格、图损坏及禁止路径；不能代替微信真机验证。未改动现有 SSH 私有服务与旧副本。
+
+## 2026-12-14 多人受限内测（云端私有商品服务已运行，入口未启用）
+
+- `storefront/v2/trial_team_stage.mjs` 一次性、禁止盲目重跑。SSH 标准输入加载脚本并调用 stage(files)，仅传 shop_index、cloud_catalog、trial_team_origin 的 mjs 与摘要；在云端校验、独立复制已验 14 日清单、图集与门头至 ubuntu 私有目录 petstar-trial；不覆盖、不清理、不接入例行同步。821 规格、3637 图、668 卡，非实时。
+- `trial_team_origin.mjs` 由系统瞬态单元 petstar-catalog-trial 以 ubuntu 运行，Node 24、PrivateNetwork、仅 AF_UNIX、ProtectSystem=strict，运行目录 /run/petstar-catalog-trial 0700，仅 origin.sock。SSH 结束后无时限，异常退出自动重启，机器重启不自启。只读列表、详情、图片，无表单、经营数据、站点、端口或防火墙变更。不得直接转发外网到此套接字。手动 SSH 将 trial_team_probe.mjs 送给 node --input-type=module - 可复查，不打印商品。
+- `trial_team_gate.mjs` 本地待接入：memberGate 必须注入服务端微信换码函数、独立的成员准入判断和私有 socket。短期会话仅内存，每次含图片核准成员，不记录凭据；尚无真实身份配置或公网监听。不得信任客户端版本、来源 IP 或自报身份；启用前需确认服务器端密钥、名单管理、HTTPS、限流与脱敏日志。
+- `trial_phone_build.mjs --team` 手动一次性本机打包（禁止盲目重跑），独立副本路径见 storefront/AGENTS.md。仅此副本引入 trial_team_client.js，开发和体验环境用 wx.login、HTTPS、授权读图与会话续期，正式环境不接入。home.js 区分拒绝和重试，不要求同 Wi-Fi 或调试。trial_team.test.mjs 用虚构身份复验。现仅离线验证，未改微信配置、密钥、其他项目站点或上线；禁止上传未验通的包。
+
+## 2026-12-14 小程序首页与真机重试（r2）
+
+- storefront/miniprogram/app.json 调整顶部店名，pages/home.js、home.wxml、app.wxss 使用包内 banners/{snack,food,care}.jpg 自动轮播，可手动滑动，点按选择对应分类；心愿单仍仅本次使用。首页无需联网加载横幅。app.js、source.js 和 sample.js 支持显式切换模拟商品和重新连接，购物车分开；不把模拟数据当作真实价格库存。只在手机开发副本提供用户手动启用调试及重试，不自动更改手机设置、不采集错误原文。mini.test.mjs 覆盖分类、翻页、调试重试及模拟切换。
+- trial_phone_build.mjs 改为新建 outputs/xingban_phone_preview_20261214_r2/，复制 17 项代码与配置及 3 张内置图片；仅此开发工具副本设 urlCheck=false，不代表真机已启用调试。同步本机开发副本业务文件，保留原配置。CLI preview 仅上传新版开发预览项目，不打包商品数据。沿用下节已授权的单地址时限，不变更域名、正式版、原站或云规则。禁止盲目重跑。
+
+## 2026-12-14 微信开发预览（单出口限时，禁止盲目重跑）
+
+- 店主已授权本次受限入口和微信开发预览。试验网络出口变动，本次通过腾讯云控制台只替换原 TCP 18481 的专用规则，回读单一 /32。云端该来源规则不会自动删除；下述 Ubuntu 放行和应用会到期，后续应单独复查。未改 Nginx、80/443、正式域名、持久 UFW 配置或其他项目。
+- 手动 `node storefront/v2/trial_mini_ssh.mjs <既有SSH身份文件路径> --phone`，通过 SSH 内存加载 trial_mini_cloud.mjs 和 trial_phone_gate.mjs；复用下节固定私有批次校验、随机回环端口。以 SSH 直连的实际单一 IPv4 为来源，先设 systemd 独立精确撤销计时器，再临时放行该源至本机指定地址的 18481。最长 30 分钟；SSH 断开、定时到期或进程退出均停止提供访问。校验 TCP 对端、Host、只读 GET、路径及内测请求标记，标记不是身份凭证。同一出口的其他设备也可能访问，HTTP 只准试验商品展示，不提交身份资料、需求、订单或支付。专项测试 trial_phone_gate.test.mjs。
+- `node storefront/v2/trial_phone_build.mjs` 仅读取本机副本项目标识和白名单源码，在未存在的 outputs/xingban_phone_preview_20261214/ 写独立微信开发预览项目。只在 develop 模式接固定测试地址与批次，购物车独立，非开发模式保留模拟商品。仅用微信工具 cli preview，不是 upload、提审或发布。预览图与项目分开放 Git 忽略目录，禁入仓、禁记录码内容，不自动清理。不可盲目重跑或把工程当上线包。
 
 ## 2026-12-14 小程序与云端商品只读联调（限时，禁止盲目重跑）
 

@@ -1,21 +1,37 @@
 <view class="body">
-  <view class="heading">购物车</view><view class="sub">{{local?'本机商品':'模拟商品'}} · 仅试算，不下单</view>
-  <view wx:if="{{checking}}" class="strip">正在核对价格和库存…</view>
-  <block wx:else>
+  <view class="heading">购物车</view>
+  <view class="sub">{{local?'本机商品':'模拟商品'}} · 挑好后联系店主确认金额，到店自取</view>
   <view class="row" wx:for="{{lines}}" wx:key="id">
     <image wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" class="cover" webp/>
-    <view class="info"><view class="title">{{item.icon}} {{item.name}}</view><view class="sub">{{item.spec}}</view>
-      <text class="price">{{item.note || '¥'+item.price}}</text>
-      <view class="sub" wx:if="{{item.minimum && !item.note}}">{{item.boxLabel?'每条 · '+item.boxLabel:'每件 · '+item.minimum+' 件起购'}}</view>
+    <view class="info">
+      <view class="title">{{item.icon || ''}} {{item.name}}</view>
+      <view class="sub">{{item.spec}}　{{item.code?'货号 '+item.code:''}}</view>
+      <view class="prices" wx:if="{{!item.note}}">
+        <text class="price">{{item.deal?'优惠价 ':''}}¥{{item.price}}/{{item.stripsPerBox?'条':'件'}}</text>
+        <text class="was" wx:if="{{item.deal && item.originalPrice}}">¥{{item.originalPrice}}/{{item.stripsPerBox?'条':'件'}}</text>
+        <text wx:if="{{item.changed}}" class="badge">价格已更新</text>
+      </view>
+      <view class="sub" wx:else>{{checking?'正在更新…':item.note}} {{item.stale && item.price?' · 上次 ¥'+item.price:''}} {{item.last || ''}}</view>
+      <view class="sub" wx:if="{{item.minimum}}">{{item.boxLabel || item.minimum+' 件起购'}}</view>
+      <view class="step">
+        <view class="minus" data-id="{{item.id}}" data-by="-1" bindtap="change">{{item.qty <= (item.minimum || 1)?'移除':'−'}}</view>
+        <text>{{item.qty}}</text>
+        <view class="plus" wx:if="{{!item.note || item.below}}" data-id="{{item.id}}" data-by="1" bindtap="change">＋</view>
+      </view>
     </view>
-    <view class="sub" wx:if="{{item.minimum && item.qty <= item.minimum}}" data-id="{{item.id}}" data-by="-1" bindtap="change">移除</view>
-    <view wx:else class="plus" data-id="{{item.id}}" data-by="-1" bindtap="change">−</view>
-    <view>{{item.qty}}</view>
-    <view class="plus" wx:if="{{!item.note || item.below}}" data-id="{{item.id}}" data-by="1" bindtap="change">＋</view>
   </view>
-  <view class="strip" wx:if="{{lines.length}}">共 {{count}} 件可计价<text class="price">合计 ¥{{total}}</text></view>
-  <view class="pic" wx:else>🛍️</view>
-  <view wx:if="{{local && lines.length}}" class="sub" bindtap="onShow">重新核价 ↻</view>
+  <block wx:if="{{units}}">
+    <view class="sub" wx:if="{{!checking && !pending && savings !== '0.00' && count === units}}">商品原价 ¥{{original}}　已优惠 ¥{{savings}}</view>
+    <view class="strip">共 {{units}} 件
+      <text wx:if="{{checking}}">正在更新…</text>
+      <text wx:elif="{{pending}}">{{estimate?'参考合计 ¥'+estimate:'合计待更新'}}</text>
+      <text wx:elif="{{count !== units}}">{{count?count+' 件可计价 ¥'+total:'暂不能计价'}}</text>
+      <text wx:else class="price">合计 ¥{{total}}</text>
+    </view>
+    <view wx:if="{{!checking && pending}}" class="connection" bindtap="reload">暂时连不上商品库，价格和库存待更新 · 重试 ↻</view>
+    <button wx:if="{{!checking && units === count}}" bindtap="copy">复制购物清单</button>
+    <button open-type="contact">联系店主 · 到店自取</button>
+    <view class="more" bindtap="browse">继续逛逛 →</view>
   </block>
-  <button bindtap="browse">{{lines.length?'再逛逛':'购物车空空，去选好物'}}</button>
+  <button wx:else bindtap="browse">购物车空空，去选好物</button>
 </view>

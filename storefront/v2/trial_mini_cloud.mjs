@@ -31,15 +31,19 @@ async function serve() {
   const doc = JSON.parse(bytes);
   const images = checkAuditManifest(doc);
   const catalog = auditCatalog(doc, key => check(root + "/" + key + ".webp", "photo", images.get(key)));
+  const phone = process.argv[2] === "--phone";
   const { server } = await startStorefrontV2({
     ...catalog, list: query => ({ ...catalog.list(query), batch: doc.date, source: "cloud-trial" })
-  }, { port: 11696, recordFixture: () => "reject" });
+  }, { port: phone ? 0 : 11696, recordFixture: () => "reject" });
   assert.equal(server.address().address, "127.0.0.1");
+  // The phone launcher supplies the separate gate module over SSH stdin.
+  const closeGate = phone ? await startPhone(server.address().port) : null;
   const stop = () => {
     clearInterval(heartbeat);
     clearTimeout(deadline);
     server.close();
     server.closeAllConnections();
+    closeGate?.();
   };
   const deadline = setTimeout(stop, 30 * 60000);
   const heartbeat = setInterval(() => process.stdout.write(".\n"), 5000);
@@ -51,5 +55,5 @@ async function serve() {
 
 serve().catch(error => {
   console.error("Cloud trial unavailable:", error.code ?? error.name, error.stack?.match(/eval\d*\]:(\d+)/)?.[1]);
-  process.exitCode = 1;
+  process.exit(1);
 });

@@ -1,9 +1,11 @@
 <view class="body">
-  <view class="heading">想为它添点什么？</view>
-  <view class="sub">仅在本次试用中保存，不会发送给店主。请勿填写个人资料。</view>
-  <textarea placeholder="例如：想要更小包装的成猫粮，鸡肉口味" maxlength="200" value="{{wish}}" bindinput="edit"/>
-  <button bindtap="save" disabled="{{!wish}}">记下心愿</button>
-  <view class="sub" wx:if="{{hint}}">{{hint}}</view>
-  <view class="heading" wx:if="{{wishes.length}}">本次心愿</view>
-  <view class="row" wx:for="{{wishes}}" wx:key="*this">✦　{{item}}</view>
+  <view class="heading">告诉我您的需求</view>
+  <view class="sub">不用留姓名和联系方式。留言会保存在店铺内部表格，并私信通知店主。</view>
+  <textarea placeholder="{{example}}" maxlength="200" value="{{wish}}" bindinput="edit" disabled="{{sending}}"/>
+  <view class="sub">{{wish.length}} / 200　{{connected?'':'只读预览，暂不能发送'}}</view>
+  <button bindtap="save" loading="{{sending}}">{{sending?'正在提交':'提交心愿'}}</button>
+  <view wx:if="{{hint}}" class="connection">{{hint}}</view>
+  <view class="heading">想收到回复？</view>
+  <view class="sub">找商品、问库存、约自取，都可以单独聊聊。</view>
+  <button open-type="contact">联系店主</button>
 </view>

@@ -82,19 +82,20 @@ test("模拟货号搜索、五条翻页和购物车按分计价，未知价格�
 
 test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async () => {
   let app, page, stored, route;
+  const cache = new Map();
   globalThis.App = options => { app = options; };
   globalThis.Page = options => { page = { ...options, setData(patch) {
     for (const [key, value] of Object.entries(patch)) {
-      const match = key.match(/^items\[(\d+)\]$/);
-      if (match) this.data.items[match[1]] = value;
+      const match = key.match(/^(items|hot)\[(\d+)\]$/);
+      if (match) this.data[match[1]][match[2]] = value;
       else if (key === "detail.images") this.data.detail.images = value;
       else this.data[key] = value;
     }
   } }; };
   globalThis.getApp = () => app;
   globalThis.wx = {
-    getStorageSync: () => structuredClone(stored),
-    setStorageSync: (_, rows) => { stored = structuredClone(rows); },
+    getStorageSync: key => structuredClone(key.endsWith(":display") ? cache.get(key) : stored),
+    setStorageSync: (key, rows) => { if (key.endsWith(":display")) cache.set(key, structuredClone(rows)); else stored = structuredClone(rows); },
     switchTab: ({ url }) => { route = url; },
     showToast() {}, pageScrollTo() {}
   };
@@ -110,9 +111,23 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
       return page;
     });
     const [home, catalog, cart, wish] = pages;
+    assert.equal(config.window.navigationBarTitleText, "宠速星宠物用品店");
+    assert.equal(home.data.banners.length, 3);
+    for (const [index, banner] of home.data.banners.entries()) {
+      const bytes = readFileSync(new URL("../miniprogram/banners/" + banner.key + ".jpg", import.meta.url));
+      assert.equal(bytes.readUInt16BE(0), 0xffd8);
+      for (const tapIndex of [0,1]) {
+        wx.showActionSheet = ({ success }) => success({ tapIndex });
+        home.campaign(click({ index }));
+        assert.equal(app.route.category, banner.options[tapIndex]);
+        assert(sample.list(app.route).items.length);
+      }
+    }
     home.search({ detail: { value: "猫粮" } });
     assert.equal(route, "/pages/catalog");
     await home.onLoad();
+    assert.equal(home.data.hot.length, 8);
+    assert.equal(new Set(home.data.hot.map(p => p.id)).size, 8);
     await catalog.onShow();
     assert.equal(catalog.data.items.length, 2);
     const id = catalog.data.items[0].id;
@@ -128,6 +143,22 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     app.onLaunch();
     await cart.onShow();
     assert.equal(cart.data.total, "19.90");
+    assert.match(basket.shoppingList(cart.data), /货号 9001/);
+    assert.equal(cart.data.savings, "4.10");
+    const demoSource = app.source;
+    app.onLaunch();
+    app.source = { ...demoSource, detail: async () => { throw Error("offline"); } };
+    await cart.onShow();
+    assert.equal(cart.data.lines[0].name, sample.find(id).name);
+    assert.equal(cart.data.lines[0].code, "9001");
+    assert.equal(cart.data.units, 1);
+    assert.equal(cart.data.estimate, "19.90");
+    assert.equal(basket.shoppingList(cart.data), "");
+    app.source = { ...demoSource, detail: async () => ({ ...sample.find(id), discountPrice:18 }) };
+    await app.refreshCart();
+    assert.equal(cart.data.lines[0].changed, true);
+    assert.equal(cart.data.total, "18.00");
+    app.source = demoSource;
     await cart.change(click({ id, by: -1 }));
     assert.equal(cart.data.count, 0);
     const original = app.source;
@@ -146,20 +177,32 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     await catalog.search({ detail: { value: "测试心愿" } });
     catalog.wish();
     wish.onShow();
-    wish.save();
-    assert.deepEqual(app.wishes, ["测试心愿"]);
-    wish.edit({ detail: { value: "微信：sample_id" } });
-    wish.save();
-    assert.deepEqual(app.wishes, ["测试心愿"]);
-    wish.edit({ detail: { value: "KW2099 猫条 15g × 20" } });
-    wish.save();
-    assert.equal(app.wishes[0], "KW2099 猫条 15g × 20");
+    await wish.save();
+    assert.match(wish.data.hint, /只读/);
+    const sent = [];
+    app.source = { ...original, submitWish: async row => {
+      sent.push(row);
+      return { id: row.id, saved: true, notified: sent.length > 1 };
+    } };
+    for (const value of ["    \n", "微信：sample_id"]) {
+      wish.edit({ detail: { value } });
+      await wish.save();
+    }
+    assert.equal(sent.length, 0);
+    wish.edit({ detail: { value: "店铺会搞活动吗？" } });
+    await Promise.all([wish.save(), wish.save()]);
+    assert.equal(sent.length, 1);
+    assert.match(wish.data.hint, /已记录/);
+    await wish.save();
+    assert.equal(sent[0].id, sent[1].id);
+    assert.equal(wish.data.wish, "");
+    app.source = original;
     assert.deepEqual(stored, {});
     await catalog.search({ detail: { value: "" } });
     assert.equal(catalog.data.items.length, 5);
     await Promise.all([catalog.onReachBottom(), catalog.onReachBottom()]);
-    assert.equal(catalog.data.items.length, 8);
-    assert.equal(new Set(catalog.data.items.map(row => row.id)).size, 8);
+    assert.equal(catalog.data.items.length, 10);
+    assert.equal(new Set(catalog.data.items.map(row => row.id)).size, 10);
     assert.equal(catalog.data.next, null);
     wx.getDeviceInfo = () => ({ platform: "android" });
     assert.equal(source.selectSource({ local: "1" }).local, false);
@@ -193,8 +236,12 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     replies[4].fail(new Error("offline"));
     await failed;
     assert.equal(cart.data.total, "0.00");
-    assert.equal(cart.data.lines[0].note, "核价失败，请重试");
+    assert.equal(cart.data.pending, 1);
+    assert.equal(cart.data.estimate, "");
+    assert.equal(cart.data.units, 2);
+    assert.equal(basket.shoppingList(cart.data), "");
     assert.equal(app.lines[id], 2);
+    cart.onHide();
     const variants = [sample.find(id), second].map(({ id, spec }) => ({ id, spec }));
     const openFirst = catalog.open(click({ id }));
     replies[5].success(success({ ...sample.find(id), variants, gallery: ["/media/gallery/" + id + "/0"] }));
@@ -215,6 +262,7 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     await reload;
     assert.equal(cart.data.total, "20.02");
     assert.equal(cart.data.lines[1].note, "已下架");
+    cart.onHide();
     const downloads = [];
     wx.downloadFile = handlers => downloads.push(handlers);
     const openGallery = catalog.open(click({ id }));
@@ -237,6 +285,29 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     catalog.close();
     await finish(3);
     assert.equal(catalog.data.detail, null);
+    const real = app.source;
+    let debugEnabled = false;
+    wx.setEnableDebug = options => { debugEnabled = true; return options.success(); };
+    app.source = { ...real, phone: true, list: async () => {
+      if (!debugEnabled) throw { errMsg: "request:fail url not in domain list" };
+      return { categories: [], items: [], batch: "2026-12-14" };
+    } };
+    await home.onLoad();
+    assert.match(home.data.error, /调试/);
+    assert(home.data.canDebug && !debugEnabled);
+    home.debug();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(home.data.error, "");
+    assert.equal(home.data.day, "2026-12-14");
+    app.source.list = async () => { throw { errMsg: "request:fail timeout" }; };
+    await home.onLoad();
+    assert.match(home.data.error, /超时/);
+    wx.reLaunch = () => {};
+    stored = undefined;
+    home.showDemo();
+    assert.equal(app.source.local, false);
+    assert.deepEqual(app.lines, {});
+    assert.equal(app.key, trialKey);
   } finally {
     for (const name of ["App", "Page", "getApp", "wx"]) delete globalThis[name];
   }

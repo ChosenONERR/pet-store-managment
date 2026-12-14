@@ -1,21 +1,42 @@
 <view class="mast">
-  <view class="eyebrow">环常南路店　·　{{local?'本机预览 '+day:'模拟商品'}}</view>
-  <view class="brand-sign" wx:if="{{sign}}"><image src="{{sign}}" webp mode="widthFix" binderror="hideSign"/></view>
-  <view class="hero" wx:else>宠速星<text class="star">✦</text></view>
-  <input class="search" placeholder="搜你想要的" confirm-type="search" bindconfirm="search"/>
+  <swiper class="campaign" autoplay circular interval="4800" duration="380" indicator-dots indicator-color="rgba(255,255,255,.75)" indicator-active-color="#ffbe00">
+    <swiper-item wx:for="{{banners}}" wx:key="key" data-index="{{index}}" bindtap="campaign" aria-label="{{item.name}}">
+      <image src="/banners/{{item.key}}.jpg" mode="aspectFill"/>
+    </swiper-item>
+  </swiper>
 </view>
-<view class="body">
-  <view class="strip" wx:if="{{error}}" bindtap="onLoad">未连接本机商城<text>重试 ↻</text></view>
-  <view class="sub" wx:if="{{loading}}">正在取回精选商品…</view>
+<view class="bar home-search"><input class="search" placeholder="搜你想要的" confirm-type="search" bindconfirm="search"/></view>
+<view class="body landing">
+  <view class="store-status"><view bindtap="address">常平镇环常南路322号 · 4栋114室　复制</view><text wx:if="{{canReconnect}}" bindtap="reconnect">模拟商品 · 重连内测 ↻</text><text wx:else>{{local ? (error ? '未连接' : day ? '本机预览 '+day : '连接商品库') : '模拟商品'}}</text></view>
+  <view class="connection" wx:if="{{error}}">
+    <view>{{error}}</view>
+    <view class="actions">
+      <view wx:if="{{canDebug}}" bindtap="debug">开启调试并重试</view>
+      <view bindtap="onLoad">重新连接 ↻</view>
+      <view wx:if="{{phone}}" bindtap="showDemo">看模拟商品</view>
+    </view>
+  </view>
   <view class="chips"><view class="chip" wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" bindtap="enter">{{item}}</view></view>
-  <view class="strip" bindtap="wish">想让我们进什么货？<text>写心愿　→</text></view>
-  <view class="heading">好物精选</view>
+  <view class="strip" bindtap="wish">找不到想要的？<text>写心愿　→</text></view>
+  <view class="heading" wx:if="{{hot.length}}">好物精选</view>
   <view class="tiles"><view wx:for="{{hot}}" wx:key="id" class="tile" data-id="{{item.id}}" bindtap="enter">
-    <image class="tile-photo" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp/>
+    <image class="tile-photo" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp lazy-load/>
     <view class="pic" wx:else>{{item.icon || '暂无图片'}}</view>
-    <view class="title">{{item.name}}</view><view class="sub">{{item.spec}}</view>
+    <view class="title">{{item.name}}</view>
+    <view class="sub">{{item.spec}} <text wx:if="{{item.code}}">货号 {{item.code}}</text></view>
     <view class="sub" wx:if="{{item.minimum}}">{{item.boxLabel || item.minimum+' 件起购 · 按件计价'}}</view>
-    <text class="price">¥{{item.price}}</text><text class="badge">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
-    <text class="was" wx:if="{{item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text>
+    <view class="prices"><text class="price">¥{{item.price}}</text><text class="badge">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
+    <text class="was" wx:if="{{item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text></view>
+    <view wx:if="{{item.variantCount > 1}}" class="choose">选规格</view>
+    <view wx:else class="step">
+      <block wx:if="{{quantities[item.id]}}">
+        <view class="minus" data-id="{{item.id}}" data-by="-1" catchtap="add">−</view>
+        <text>{{quantities[item.id]}}</text>
+      </block>
+      <view class="plus" data-id="{{item.id}}" catchtap="add">＋</view>
+    </view>
   </view></view>
+  <view class="more" wx:if="{{loading}}">正在找好物…</view>
+  <view class="more" wx:elif="{{moreError}}" bindtap="more">加载失败 · 点此重试 ↻</view>
+  <view class="more" wx:elif="{{end && hot.length}}">已经逛到底啦～</view>
 </view>

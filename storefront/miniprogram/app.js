@@ -3,26 +3,73 @@ const { show } = require("./basket");
 App({
   route: null,
   lines: {},
-  wishes: [],
   onLaunch(options) {
-    this.source = selectSource(options?.query);
+    this.useSource(selectSource(options?.query));
+    wx.onNetworkStatusChange?.(({ isConnected }) => {
+      if (isConnected) this.refreshCart?.();
+    });
+  },
+  useSource(source) {
+    this.refreshCart = null;
+    this.source = source;
+    this.route = null;
     this.key = this.source.local ? "petstar:local:cart:v1" : "petstar:trial:cart:v1";
     this.lines = {};
+    this.snapshots = {};
+    this.busy = new Set();
     try {
       const rows = wx.getStorageSync(this.key) || {};
       for (const id of Object.keys(rows).slice(0, 100)) {
         const n = rows[id];
         if (idPattern.test(id) && Number.isSafeInteger(n) && n > 0 && n <= 9999) this.lines[id] = n;
       }
+      const cache = wx.getStorageSync(this.key + ":display") || {};
+      for (const id of Object.keys(this.lines)) {
+        const item = cache[id];
+        if (item?.id !== id || typeof item.name !== "string") continue;
+        if (![item.discountPrice, item.originalPrice].every(p => p == null || Number.isFinite(p) && p > 0)) continue;
+        if (item.photo && !/^(?:wxfile:\/\/|https?:\/\/tmp\/)/.test(item.photo)) item.photo = "";
+        this.snapshots[id] = item;
+      }
     } catch { wx.showToast({ title: "购物车仅本次保留", icon: "none" }); }
   },
-  async change(id, by, minimum = 1) {
+  syncPage(page) {
+    this.badge();
+    page.setData({ quantities: { ...this.lines } });
+  },
+  badge() {
+    const pages = typeof getCurrentPages === "function" ? getCurrentPages() : [];
+    const current = pages[pages.length - 1];
+    const tab = current?.getTabBar?.();
+    const n = Object.values(this.lines).reduce((a,b) => a + b, 0);
+    if (tab) tab.setData({ selected: current.route, badge: n > 99 ? "99+" : n ? String(n) : "" });
+  },
+  remember(p, qty) {
+    const { id, name, spec, code, minimum, stripsPerBox, originalPrice, discountPrice, icon } = p;
+    const validQty = !show(p).note && qty >= (minimum || 1) && qty <= p.quantity ? qty : 0;
+    this.snapshots[id] = { id, name, spec, code, minimum, stripsPerBox, icon, originalPrice, discountPrice,
+      validQty, checked: Date.now(), photo: this.snapshots[id]?.photo || "" };
+  },
+  saveDisplay() {
+    try { wx.setStorageSync(this.key + ":display", this.snapshots); }
+    catch { wx.showToast({ title: "暂时无法保存离线信息", icon: "none" }); }
+  },
+  async change(id, by, minimum) {
+    if (this.busy.has(id)) return;
+    const busy = this.busy;
+    busy.add(id);
+    try { await this.updateLine(id, by, minimum || this.snapshots[id]?.minimum || 1); }
+    finally { busy.delete(id); }
+  },
+  async updateLine(id, by, minimum) {
     if (!idPattern.test(id) || ![1, -1].includes(by)) return;
     let n, unit = "件";
     if (by > 0) {
       let p;
-      try { p = await this.source.detail(id); }
+      const source = this.source;
+      try { p = await source.detail(id); }
       catch { return wx.showToast({ title: "核价失败，请重试", icon: "none" }); }
+      if (source !== this.source) return;
       const note = p ? show(p).note : "商品已下架";
       if (note) return wx.showToast({ title: note, icon: "none" });
       if (p.stripsPerBox) unit = "条";
@@ -31,12 +78,16 @@ App({
         return wx.showToast({ title: "已达库存上限", icon: "none" });
       if (!this.lines[id] && Object.keys(this.lines).length >= 100)
         return wx.showToast({ title: "购物车已满", icon: "none" });
+      this.remember(p, n);
     } else n = (this.lines[id] || 0) <= minimum ? 0 : this.lines[id] - 1;
     if (n > 0) this.lines[id] = n;
-    else delete this.lines[id];
+    else { delete this.lines[id]; delete this.snapshots[id]; }
+    this.badge();
+    this.saveDisplay();
     try { wx.setStorageSync(this.key, this.lines); }
     catch { return wx.showToast({ title: "仅本次保留", icon: "none" }); }
     if (by > 0) wx.showToast({ title: "购物车已有" + n + unit, icon: "success" });
+    this.refreshCart?.();
   },
   browse(route) {
     this.route = route;

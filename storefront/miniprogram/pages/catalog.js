@@ -5,6 +5,7 @@ Page({
   async onShow() {
     const app = getApp(), route = app.route;
     app.route = null;
+    app.syncPage(this);
     if (!route && this.data.items.length) return;
     clearTimeout(this.timer);
     this.close();
@@ -87,7 +88,12 @@ Page({
     this.close();
   },
   onUnload() { clearTimeout(this.timer); this.pending = null; this.run++; },
-  add(e) { return getApp().change(e.currentTarget.dataset.id, 1); },
+  async add(e) {
+    const { id, by = 1 } = e.currentTarget.dataset;
+    const app = getApp();
+    await app.change(id, Number(by));
+    app.syncPage(this);
+  },
   wish() {
     getApp().wanted = this.data.q;
     wx.switchTab({ url: "/pages/wish" });

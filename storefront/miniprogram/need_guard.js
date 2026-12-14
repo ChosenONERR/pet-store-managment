@@ -9,7 +9,7 @@ function containsContact(value) {
 
 function normalizeWish(value) {
   const wish = typeof value === "string" ? value.trim() : "";
-  return wish.length <= 200 && !containsContact(wish) ? wish : "";
+  return wish.length <= 200 && /[^\s\u200b-\u200d\ufeff]/.test(wish) && !containsContact(wish) ? wish : "";
 }
 
 module.exports = { containsContact, normalizeWish };

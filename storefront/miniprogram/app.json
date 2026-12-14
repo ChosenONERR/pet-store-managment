@@ -6,12 +6,14 @@
     "pages/wish"
   ],
   "window": {
-    "navigationBarTitleText": "宠速星 · 环常南路店",
+    "navigationBarTitleText": "宠速星宠物用品店",
     "navigationBarBackgroundColor": "#ffcd28",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#fff9ee"
+    "backgroundColor": "#fff9ee",
+    "onReachBottomDistance": 380
   },
   "tabBar": {
+    "custom": true,
     "color": "#796c57",
     "selectedColor": "#a54605",
     "backgroundColor": "#fffdf7",

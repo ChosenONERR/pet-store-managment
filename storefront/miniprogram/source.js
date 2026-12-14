@@ -9,7 +9,8 @@ function request(path) {
       url: origin + path, method: "GET", timeout: 8000,
       success({ statusCode, data }) {
         if (statusCode === 404 && path.startsWith("/api/product/")) return resolve(null);
-        if (statusCode !== 200 || !data || typeof data !== "object") return reject(new Error("商品读取失败"));
+        if (statusCode !== 200 || !data || typeof data !== "object")
+          return reject(Object.assign(new Error("商品读取失败"), { statusCode }));
         resolve(data);
       },
       fail: reject
@@ -67,7 +68,19 @@ const demo = { local: false, sign: "", list: sample.list, detail: sample.find };
 function selectSource(query) {
   if (query?.local !== "1") return demo;
   const platform = wx.getDeviceInfo ? wx.getDeviceInfo().platform : wx.getSystemInfoSync().platform;
-  return platform === "devtools" ? local : demo;
+  if (platform !== "devtools") return demo;
+  return query.wishes === "1" ? { ...local, submitWish } : local;
+}
+
+// Separate, explicitly enabled developer workstation receiver. Never use
+// the read-only phone preview host for a customer submission.
+function submitWish(data) {
+  return new Promise((resolve, reject) => wx.request({
+    url: "http://127.0.0.1:11697/api/wishes", method: "POST", data, timeout: 55000,
+    header: { "content-type": "application/json", "X-Petstar-Wish": "mini" },
+    success: r => r.statusCode === 200 || r.statusCode === 202 ? resolve(r.data) : reject(Error()),
+    fail: reject
+  }));
 }
 
 // The simulator's image renderer cannot read the loopback server's same-origin
@@ -102,4 +115,4 @@ function thumbnails(page, field, rows, offset = 0) {
     });
   });
 }
-module.exports = { selectSource, idPattern, photo, thumbnails };
+module.exports = { selectSource, idPattern, photo, thumbnails, demo };

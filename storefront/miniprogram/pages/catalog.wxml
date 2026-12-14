@@ -11,13 +11,20 @@
       <image class="cover" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp lazy-load/>
       <view class="pic" wx:else>{{item.icon || '🐾'}}</view>
       <view class="info">
-        <view class="title">{{item.name}}</view><view class="sub">{{item.spec}}</view>
+        <view class="title">{{item.name}}</view>
+        <view class="sub">{{item.spec}} <text wx:if="{{item.code}}">货号 {{item.code}}</text></view>
         <view class="sub" wx:if="{{item.minimum}}">{{item.boxLabel || item.minimum+' 件起购 · 按件计价'}}</view>
         <text wx:if="{{item.stripsPerBox && item.note}}" class="sub">{{item.note}} · </text>
-        <text class="price">{{item.note && !item.stripsPerBox ? item.note : '¥'+item.price}}</text><text wx:if="{{!item.note || item.stripsPerBox}}" class="badge">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
-        <text class="was" wx:if="{{!item.note && item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text>
+        <view class="prices"><text class="price">{{item.note && !item.stripsPerBox ? item.note : '¥'+item.price}}</text><text wx:if="{{!item.note || item.stripsPerBox}}" class="badge">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
+        <text class="was" wx:if="{{!item.note && item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text></view>
         <view wx:if="{{item.variantCount > 1}}" class="choose">选规格</view>
-        <view wx:elif="{{!item.note}}" class="plus" data-id="{{item.id}}" catchtap="add">＋</view>
+        <view wx:elif="{{!item.note || quantities[item.id]}}" class="step">
+          <block wx:if="{{quantities[item.id]}}">
+            <view class="minus" data-id="{{item.id}}" data-by="-1" catchtap="add">−</view>
+            <text>{{quantities[item.id]}}</text>
+          </block>
+          <view wx:if="{{!item.note}}" class="plus" data-id="{{item.id}}" catchtap="add">＋</view>
+        </view>
       </view>
     </view>
     <view class="strip" wx:if="{{error}}" bindtap="retry">加载失败，点此重试 ↻</view>
@@ -40,7 +47,7 @@
         </swiper>
         <view class="heading">{{detail.icon}} {{detail.name}}</view>
         <view class="badge" wx:if="{{detail.minimum}}">{{detail.boxLabel || detail.minimum+' 件起购 · 按件计价'}}</view>
-        <view class="sub">{{detail.spec}}　<text wx:if="{{detail.shelf}}">{{detail.shelf}}号架　</text>剩余 {{detail.quantity}} {{detail.stripsPerBox?'条':'件'}}</view>
+        <view class="sub">{{detail.spec}}　货号 {{detail.code}}　<text wx:if="{{detail.shelf}}">{{detail.shelf}}号架　</text>剩余 {{detail.quantity}} {{detail.stripsPerBox?'条':'件'}}</view>
         <view class="chips" wx:if="{{detail.variants.length > 1}}">
           <view wx:for="{{detail.variants}}" wx:key="id" class="chip {{detail.id===item.id?'on':''}}" data-id="{{item.id}}" bindtap="open">{{item.spec}}</view>
         </view>
@@ -51,7 +58,12 @@
           <text class="price">{{detail.stripsPerBox ? '每条到手价 ¥'+detail.price : detail.note || '到手价 ¥'+detail.price}}</text>
           <text class="was" wx:if="{{!detail.note && detail.discountPrice && detail.originalPrice}}">¥{{detail.originalPrice}}</text>
         </view>
-        <button wx:if="{{!detail.note}}" bindtap="add" data-id="{{detail.id}}">加入购物车</button>
+        <view wx:if="{{quantities[detail.id]}}" class="step">
+          <view class="minus" data-id="{{detail.id}}" data-by="-1" bindtap="add">−</view>
+          <text>{{quantities[detail.id]}}</text>
+          <view class="plus" wx:if="{{!detail.note}}" data-id="{{detail.id}}" bindtap="add">＋</view>
+        </view>
+        <button wx:elif="{{!detail.note}}" bindtap="add" data-id="{{detail.id}}">加入购物车</button>
       </view>
     </block>
   </view>

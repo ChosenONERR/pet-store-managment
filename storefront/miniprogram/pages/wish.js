@@ -1,22 +1,44 @@
 const { normalizeWish } = require("../need_guard.js");
 
 Page({
-  data: { wish: "", wishes: [], hint: "" },
+  data: { wish: "", hint: "", sending: false, connected: false,
+    example: "例如：\n我想要大包的狗粮，鸡肉口味。\n店铺会搞活动吗？\n可以多进一些无香猫砂吗？" },
   onShow() {
     const app = getApp();
-    this.setData({ wishes: app.wishes, wish: app.wanted || this.data.wish, hint: "" });
+    app.badge();
+    this.setData({ connected: !!app.source.submitWish, wish: this.data.wish || app.wanted || "" });
     app.wanted = "";
   },
   edit(e) { this.setData({ wish: e.detail.value, hint: "" }); },
-  save() {
+  async save() {
+    if (this.data.sending) return;
     const wish = normalizeWish(this.data.wish);
     if (!wish) {
-      this.setData({ hint: this.data.wish.trim() && this.data.wish.trim().length <= 200
-        ? "请去掉手机号、微信号或邮箱，再记下心愿。" : "请输入 1 至 200 字的商品需求。" });
+      this.setData({ hint: this.data.wish.trim() ? "请勿填写联系方式，留言限 200 字。" : "先写点想告诉店主的话吧。" });
       return;
     }
-    const app = getApp();
-    app.wishes = [wish, ...app.wishes.filter(value => value !== wish)].slice(0, 20);
-    this.setData({ wishes: app.wishes, wish: "", hint: "已记在本次心愿里，未发送给店主。" });
+    const { source } = getApp();
+    if (!source.submitWish) {
+      this.setData({ hint: "当前为只读预览，留言还没有发出。" });
+      return;
+    }
+    if (this.request?.text !== wish) {
+      const id = Date.now().toString(16).padStart(12, "0") +
+        Array.from({ length: 20 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+      this.request = { id: "wish-" + id, text: wish };
+    }
+    this.setData({ sending: true, hint: "" });
+    try {
+      const result = await source.submitWish(this.request);
+      if (result?.id !== this.request.id || !result.saved) throw Error();
+      if (!result.notified) {
+        this.setData({ hint: "留言已记录，店主提醒尚未确认。再次提交可重试提醒。" });
+        return;
+      }
+      this.setData({ wish: "", hint: "收到啦！感谢您的建议，店主会认真查看的。" });
+      this.request = null;
+    } catch {
+      this.setData({ hint: "尚未确认送达，内容已保留，请稍后重试。" });
+    } finally { this.setData({ sending: false }); }
   }
 });

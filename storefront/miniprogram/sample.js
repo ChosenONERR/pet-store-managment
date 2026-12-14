@@ -7,7 +7,9 @@ const samples = [
   ["猫砂猫砂盆用品", "原味豆腐猫砂", "2kg", 18, 9.9, 4, "🌱"],
   ["猫咪玩具", "毛绒小萌球", "10 个装", 8, null, 0, "🧶"],
   ["狗狗零食", "香烤鸡肉脆片", "60g", null, null, 5, "🍗"],
-  ["狗狗零食", "清新洁齿棒", "90g", 12, 9.8, 10, "🦴"]
+  ["狗狗零食", "清新洁齿棒", "90g", 12, 9.8, 10, "🦴"],
+  ["清洁除臭", "宠物清洁湿巾", "20 片", 8, null, 3, "🫧"],
+  ["洗护美容", "宠物洗护泡沫", "120ml", 32, null, 4, "🛁"]
 ];
 const products = samples.map(([category, name, spec, originalPrice, discountPrice, quantity, icon], index) => ({
   id: "p-" + String(index + 1).padStart(39, "0"), code: String(9001 + index), category,
