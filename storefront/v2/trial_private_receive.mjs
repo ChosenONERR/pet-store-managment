@@ -5,6 +5,7 @@ import { auditCatalog, checkAuditManifest, checkImage, sha } from "./cloud_catal
 import { startStorefrontV2 } from "./preview.mjs";
 
 export const pinned = "765000ad371a4de3df46e73370bef7339386acd0dcadd3422aacfceba551c3d5";
+export const dailyPin = "e7749f65db0f25f3b0129037d99659d962927f999e27e04d30c5066c52f381ad";
 const ensure = ok => { if (!ok) throw Error("验收不一致"); };
 export async function compareView(doc, catalog) {
   const pages = [];
@@ -31,7 +32,7 @@ export async function compareView(doc, catalog) {
     signature: sha(JSON.stringify([pages, details])) };
 }
 
-async function probe(doc, catalog) {
+async function probe(doc, catalog, expectedKey) {
   const { server, url } = await startStorefrontV2(catalog);
   try {
     ensure(server.address().address === "127.0.0.1");
@@ -41,7 +42,7 @@ async function probe(doc, catalog) {
       return Buffer.from(await res.arrayBuffer());
     };
     await get("/catalog?");
-    await get("/" + pinned + ".json", 404);
+    await get("/" + expectedKey + ".json", 404);
     const view = await compareView(doc, {
       list: async params => JSON.parse(await get("/api/catalog?" + new URLSearchParams(params))),
       detail: async id => JSON.parse(await get("/api/product/" + id))
@@ -58,6 +59,8 @@ async function probe(doc, catalog) {
 
 // Length-delimited binary frames: one manifest, then only the requested WebPs in order.
 async function receive(root) {
+  ensure(process.argv.length === 3 || (process.argv.length === 4 && process.argv[3] === "--daily"));
+  const expectedKey = process.argv[3] === "--daily" ? dailyPin : pinned;
   ensure(/^\/tmp\/petstar-private-[A-Za-z0-9]{8}$/.test(root) &&
     fileURLToPath(new URL("../", import.meta.url)) === root + "/");
   const info = await lstat(root);
@@ -85,7 +88,7 @@ async function receive(root) {
     return take(n);
   }
   const raw = await frame(8388608);
-  ensure(sha(raw) === pinned);
+  ensure(sha(raw) === expectedKey);
   const images = checkAuditManifest(JSON.parse(raw));
   const load = async (name, limit) => {
     const path = root + "/" + name;
@@ -114,13 +117,13 @@ async function receive(root) {
     checkImage(bytes, key, limit);
     size += bytes.length;
   }
-  const name = pinned + ".json";
+  const name = expectedKey + ".json";
   try { await save(name, raw); } catch (err) { if (err.code !== "EEXIST") throw err; }
   const saved = await load(name, raw.length);
-  ensure(sha(saved) === pinned);
+  ensure(sha(saved) === expectedKey);
   const doc = JSON.parse(saved);
-  const view = await probe(doc, auditCatalog(doc, photo));
-  reply({ view, size, received:need.length, files:images.size, key:pinned });
+  const view = await probe(doc, auditCatalog(doc, photo), expectedKey);
+  reply({ view, size, received:need.length, files:images.size, key:expectedKey });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

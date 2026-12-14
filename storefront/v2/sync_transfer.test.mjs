@@ -10,6 +10,21 @@ import { startStorefrontV2 } from "./preview.mjs";
 import { auditCatalog, checkManifest, cloudCatalog, sha } from "./cloud_catalog.mjs";
 import { consume } from "./shared_night.mjs";
 import { verifyNightImages } from "./owner_check.mjs";
+import { validateDaily } from "./trial_daily.mjs";
+
+test("private daily trial requires both checked receipts and the pinned input", () => {
+  const day = "2026-12-14", digest = "a12abbfc2061e982bc6c1e3f97586bd6e20dee6a62f6c299bbab5e032e461dd3";
+  const pointer = { day, key: sha("petstar:storefront:daily:v1:" + day), digest };
+  const ok = { day, digest, status: "checked", coverageVerified: true,
+    missing: 0, unpriced: 0, ambiguous: 0, galleryIssues: 0, membershipIssues: 0 };
+  const data = Buffer.from("{}");
+  assert.throws(() => validateDaily({ ...pointer, key: sha("manual") }, ok, ok, data), /候选内容已变化/);
+  for (const patch of [{ status: "review" }, { coverageVerified: false }, { unpriced: 1 }, { digest: sha(data) }]) {
+    assert.throws(() => validateDaily(pointer, { ...ok, ...patch }, ok, data), /未通过/);
+    assert.throws(() => validateDaily(pointer, ok, { ...ok, ...patch }, data), /未通过/);
+  }
+  assert.throws(() => validateDaily(pointer, ok, ok, data), /指纹不符/);
+});
 
 const day = "2026-12-12";
 const picture = webpPrefix + "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
