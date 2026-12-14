@@ -4,6 +4,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { makeIndex, compact, normalize, webpPrefix } from "./shop_index.mjs";
 import { isLocalWebP, projectReviewedCatalog, projectCatalog } from "../public_release_rehearsal.mjs";
 
 const seed = new URL("../../outputs/customer_storefront_preview/", import.meta.url);
@@ -21,25 +22,43 @@ const sourceBindings = new Map([
     "7593f0a554aa215e5cd738799f888f038e3f90aaae6ee89eca95ed95a10ea42b"],
 ]);
 const run = promisify(execFile);
-const pageSize = 5;
 // Public keys must survive ordering changes, including a reused shelf code.
 export function productKey(sku) {
   const hash = createHash("sha256").update("petstar:v2:" + sku).digest("hex");
   return "p-" + BigInt("0x" + hash.slice(0, 32)).toString().padStart(39, "0");
 }
-const categoryOrder = ["猫粮", "狗粮", "猫零食", "狗零食", "零食", "猫砂", "营养", "用品", "其他"];
-const shortcuts = new Map([["猫粮", "猫咪主粮"], ["狗粮", "狗狗主粮"], ["猫零食", "猫咪零食"],
-  ["狗零食", "狗狗零食"], ["猫砂", "猫砂猫砂盆用品"], ["营养", "营养保健"], ["玩具", "猫咪玩具"]]);
-const webpPrefix = "data:image/webp;base64,";
 const skuPattern = /^[0-9]{6,24}$/u;
 const identity = ["name", "spec", "code", "brand", "category", "inStock"];
-const normalize = value => String(value ?? "").normalize("NFKC").trim().toLowerCase()
-  .replace(/(\d)\s*(?:公斤|千克|kg)(?![a-z])/gu, "$1kg")
-  .replace(/(\d)\s*(?:克|g)(?![a-z])/gu, "$1g");
-const compact = value => normalize(value).replace(/\s+/gu, "");
 const isMoney = value => Number.isFinite(value) && value > 0 && value <= 99999
   && Math.abs(value - Math.round(value * 100) / 100) < 1e-8;
 const minText = /(?:[2-9][0-9]*|1[0-9]+|[二三四五六七八九十百千两]+)\s*[个片袋罐件支条包盒瓶套根张组]?(?:\s*起[购买拍订售]|\s*及以上)/u;
+
+// Only a fresh export can prove the price for a minimum purchase. Do not upgrade old receipts.
+function minimumOffer(row, quantity, parent) {
+  const n = row?.minimum;
+  if (!Number.isSafeInteger(n) || n < 2 || n > 9999 || quantity === null ||
+      !Object.hasOwn(row, "tierDiscount")) return null;
+  // Owner confirmed this exact five-strip SKU, not its shelf code or its ten-strip sibling.
+  const signature = createHash("sha256").update(JSON.stringify([
+    row.skuId, parent, row.name, row.spec, row.code, n
+  ])).digest("hex");
+  if (signature === "ee9de998a788366ab05448a3e727902a7f09b89b79f005d42f07c35a1b07aa29") {
+    // The export's base price has no verified per-strip unit. Never compare or fall back to it.
+    if (row.noPromotion !== false || !isMoney(row.tierDiscount))
+      return { reason: "每条活动价缺失或无效，请核实每条售价，不按整盒原价计价" };
+    return { minimum:n, stripsPerBox:n, originalPrice:null, discountPrice:row.tierDiscount };
+  }
+  const label = normalize(row.spec);
+  const claims = [...normalize(row.name + " " + row.spec).matchAll(/(\d+)\s*([个片袋罐件支条包盒瓶套根张组]?)\s*起[购买拍订售]/gu)];
+  const pack = label.match(/(\d+)\s*([片袋罐支条包瓶根张])\s*\/\s*[盒包袋箱套]/u);
+  if (claims.some(m => Number(m[1]) !== n || (pack && m[2] === pack[2] && Number(pack[1]) > 1)) ||
+      /[二三四五六七八九十百千两]+[个片袋罐件支条包盒瓶套根张组]?\s*起[购买拍订售]/u.test(label))
+    return { reason: "起购数或计价单位与规格冲突，请确认每件对应的包装和起购数量" };
+  const sale = row.tierDiscount;
+  if (!isMoney(row.originalPrice) || !(row.noPromotion === true && sale === null ||
+      row.noPromotion === false && isMoney(sale) && sale < row.originalPrice)) return null;
+  return { minimum:n, originalPrice:row.originalPrice, discountPrice:sale };
+}
 
 export async function loadShop({ previous = false } = {}) {
   const directory = new URL("shop_cart_20261212/", seed);
@@ -217,12 +236,13 @@ function assemble(snapshot, projection, sourceRows, tree, skuParents) {
       : product.minimum === 1 || product.priceKind === "regular" || product.priceKind === "snapshot");
     const price = sourceRows == null ? (product.priceKind === "regular" ? product.price : null)
       : matched?.minimum === 1 ? matched.originalPrice : null;
-    const originalPrice = single && isMoney(price) ? price : null;
-    const verifiedDiscount = matched?.shopDiscount ?? matched?.verifiedSingleDiscount;
-    const discountPrice = single && matched?.minimum === 1 && isMoney(verifiedDiscount)
-      && (originalPrice === null || verifiedDiscount < originalPrice) ? verifiedDiscount : null;
     const quantity = matched && Number.isSafeInteger(matched.quantity) && matched.quantity >= 0
       && (matched.quantity > 0) === product.inStock ? matched.quantity : null;
+    const offer = skuParents && tier ? minimumOffer(matched, quantity, skuParents[original.id]) : null;
+    const originalPrice = single && isMoney(price) ? price : offer?.originalPrice ?? null;
+    const verifiedDiscount = matched?.shopDiscount ?? matched?.verifiedSingleDiscount;
+    const discountPrice = single && matched?.minimum === 1 && isMoney(verifiedDiscount)
+      && (originalPrice === null || verifiedDiscount < originalPrice) ? verifiedDiscount : offer?.discountPrice ?? null;
     const { name, spec, code, shelf, inStock } = product;
     const paths = tree ? matched?.paths : null;
     if (tree && (!paths?.length || paths.some(path => {
@@ -235,10 +255,15 @@ function assemble(snapshot, projection, sourceRows, tree, skuParents) {
     const id = productKey(original.id);
     const item = { id, name, spec, code, category, shelf, inStock, originalPrice, discountPrice,
       thumb: product.photo ? `/media/thumb/${id}` : null };
-    const reason = tier ? "该规格为多件起购，单买价格待核"
+    if (offer?.minimum) {
+      item.minimum = offer.minimum;
+      if (offer.stripsPerBox) item.stripsPerBox = offer.stripsPerBox;
+      if (quantity > 0 && quantity < offer.minimum) item.shortStock = true;
+    }
+    const reason = offer?.reason ?? (tier ? "该规格为多件起购，单买价格待核"
       : sourceRows != null && !matched ? "库存导出未匹配到同一规格"
         : !single ? "未核实一件起购"
-          : "未核实单件原价";
+          : "未核实单件原价");
     const entry = { product: { ...product, category, paths }, item, quantity, tier, single, reason,
       sales: matched?.monthlySales ?? 0, noPromotion: matched?.noPromotion === true };
     if (skuParents) {
@@ -285,136 +310,4 @@ export async function loadDesktopSample() {
   return makeIndex(date, rows.map(({ item, quantity, single, rank, brand, group, photo, gallery }) => ({
     item, quantity, single, sales: rank, product: { ...item, brand, groupId: group, photo, gallery },
   })));
-}
-
-function makeIndex(date, retained, tree) {
-  const groups = new Map();
-  for (const entry of retained) {
-    const id = entry.product.groupId;
-    if (!id) continue;
-    if (!groups.has(id)) groups.set(id, []);
-    groups.get(id).push(entry);
-  }
-  const rowsById = new Map();
-  const listGroups = new Map();
-  const unknownPrices = [];
-  const unpricedKeys = [];
-  const regularPrices = [];
-  for (const entry of retained) {
-    const { item, product, quantity, reason } = entry;
-    const variants = entry.single ? (groups.get(product.groupId) ?? [entry])
-      .filter(row => row.single).map(row => ({ id: row.item.id, spec: row.item.spec })) : [];
-    if (variants.length > 1) item.variantCount = variants.length;
-    if (rowsById.has(item.id)) throw new Error("商品标识冲突。");
-    rowsById.set(item.id, { entry, quantity, variants });
-    if (entry.noPromotion && item.originalPrice != null) {
-      regularPrices.push({ code: item.code, name: item.name, spec: item.spec, price: item.originalPrice });
-    }
-    if (item.originalPrice === null && item.discountPrice === null) {
-      unknownPrices.push({ name: item.name, spec: item.spec, code: item.code, reason });
-      unpricedKeys.push(JSON.stringify([item.id, reason]));
-    }
-    // Only proven single-unit siblings share a listing; never infer membership by name or code.
-    const key = entry.single && product.groupId ? product.groupId : item.id;
-    if (!listGroups.has(key)) listGroups.set(key, []);
-    listGroups.get(key).push(entry);
-  }
-  const presentPaths = new Set(retained.flatMap(({product}) => product.paths ?? [product.category]));
-  const parents = new Set([...presentPaths].map(path => path.split(">")[0]));
-  const categories = (tree ? tree.map(([name]) => name) : categoryOrder).filter(name => parents.has(name));
-  const children = new Map(tree?.map(([key, subs]) => [key, subs.filter(s => presentPaths.has(key + ">" + s))]));
-  return {
-    date,
-    localSample() {
-      const ranks = [...new Set(retained.map(row => row.sales).filter(n => n > 0))].sort((a,b) => a-b);
-      const rows = retained.map(({ item, product, quantity, single, sales }) => ({
-        item, quantity, single, rank: ranks.indexOf(sales) + 1, brand: product.brand,
-        group: single && groups.get(product.groupId)?.[0].item.id || null,
-        photo: product.photo, gallery: product.gallery,
-      }));
-      return JSON.stringify({ date, rows });
-    },
-    unknownPrices, regularPrices,
-    unpricedDigest: createHash("sha256").update(JSON.stringify(unpricedKeys.sort())).digest("hex"),
-    list({ q, category, subcategory, offset, inStock, mode } = {}) {
-      const requestedCategory = tree && shortcuts.get(category) || category;
-      const wanted = categories.find(c => normalize(c) === normalize(requestedCategory)) ?? normalize(requestedCategory);
-      const child = typeof subcategory === "string" ? subcategory.trim() : "";
-      const query = normalize(q).replace(/([1-6])\s*号\s*(?:货\s*)?架|货\s*架\s*([1-6])/gu,
-        (_, left, right) => `${left ?? right}号架`);
-      const qCompact = compact(query);
-      const terms = /^(?:kw)?[0-9]{4}$/u.test(qCompact) ? [qCompact] : query.split(/\s+/u).filter(Boolean);
-      const browsing = !terms.length && mode === "browse" && !child;
-      const hits = [];
-      const unpriced = [];
-      const later = [];
-      for (const members of listGroups.values()) {
-        const matches = members.filter(({ product }) =>
-          (inStock !== true || product.inStock === true)
-          && (!child || product.paths?.includes(wanted + ">" + child))
-          && (browsing || !wanted || wanted === "全部" || categoryMatches(product, wanted))
-          && terms.every(term => searchMatches(product, term)));
-        const selected = matches.find(({ item }) => item.inStock === true) ?? matches[0];
-        if (!selected) continue;
-        // When jumping to a department, bring in all its secondary memberships exactly once.
-        const item = browsing && tree && categoryMatches(selected.product, wanted)
-          ? { ...selected.item, category: wanted } : selected.item;
-        if (mode === "hot") {
-          if (item.inStock && item.thumb && (item.discountPrice || item.originalPrice) && selected.sales > 0) hits.push(item);
-        } else if (terms.length > 0) hits.push(item);
-        else if (item.inStock !== true) later.push(item);
-        else if (item.originalPrice === null && item.discountPrice === null) unpriced.push(item);
-        else hits.push(item);
-      }
-      hits.push(...unpriced, ...later);
-      const sales = item => rowsById.get(item.id).entry.sales;
-      if (mode === "hot") hits.sort((a, b) => sales(b) - sales(a));
-      if (browsing) {
-        const rank = item => item.inStock !== true ? 3 : !item.originalPrice && !item.discountPrice ? 2 : item.thumb ? 0 : 1;
-        hits.sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category)
-          || rank(a) - rank(b) || sales(b) - sales(a));
-      }
-      const requested = typeof offset === "string" && /^[0-9]+$/u.test(offset) ? Number(offset) : offset;
-      let start = Number.isSafeInteger(requested) && requested > 0 ? requested : 0;
-      if (browsing && !start && wanted && categories.includes(wanted)) {
-        start = Math.max(0, hits.findIndex(item => item.category === wanted));
-      }
-      const items = hits.slice(start, start + pageSize).map(item => ({ ...item }));
-      const sections = new Set(items.map(p => p.category));
-      if (child) sections.add(wanted);
-      return { items, total: hits.length, nextOffset: start + pageSize < hits.length ? start + pageSize : null,
-        ...(tree && mode === "browse" ? {
-          selected: categories.includes(wanted) ? wanted : "",
-          children: Object.fromEntries([...sections].map(name => [name, children.get(name) ?? []])),
-        } : {}),
-        categories: [...categories] };
-    },
-    detail(id) {
-      const row = rowsById.get(id);
-      if (!row) return null;
-      return { ...row.entry.item, quantity: row.quantity,
-        gallery: (row.entry.product.gallery ?? []).map((_, index) => `/media/gallery/${id}/${index}`),
-        variants: row.variants.map(variant => ({ ...variant })) };
-    },
-    media(kind, id, index) {
-      const product = rowsById.get(id)?.entry.product;
-      const image = kind === "thumb" ? product?.photo
-        : kind === "gallery" && Number.isSafeInteger(index) && index >= 0 ? product?.gallery?.[index] : null;
-      return image ? Buffer.from(image.slice(webpPrefix.length), "base64") : null;
-    },
-  };
-}
-
-function categoryMatches(product, category) {
-  if (product.paths) return product.paths.some(path => path.split(">")[0] === (shortcuts.get(category) ?? category)
-    || category === "零食" && path.split(">")[0].endsWith("零食"));
-  return product.category === category || category === "零食" && product.category.endsWith("零食");
-}
-
-function searchMatches(product, term) {
-  if (/^(?:kw)?[0-9]{4}$/u.test(term)) return product.code === term.replace(/^kw/u, "");
-  if (/^[1-6]号架$/u.test(term)) return product.shelf === Number(term[0]);
-  return categoryMatches(product, term) || [product.category, product.name, product.spec, product.brand, product.code,
-    ...(product.paths ?? [])]
-    .some(value => compact(value).includes(term));
 }

@@ -77,6 +77,76 @@ test("发送失败不写成功状态，重试沿用同一防重键", async () =>
   assert.deepEqual(Object.keys(saved).sort(), ["active", "day", "event"]);
 });
 
+test("商品逐规格一致不能代替回执；错批、换品与分类变化分开提示", () => {
+  const date = "2026-12-13";
+  const scan = { status: "compared", categories: 0, affected: 0 };
+  const shared = { status: "review", source: false, proof: { history: true, receipt: false, scope: false },
+    counts: { unpriced: 0 }, cards: 1 };
+  const current = () => summarize(date, { shared, online: true,
+    night: { businessDay: date, hasCategoryColumns: true, download: {} },
+    history: { healthyNight: true, uniqueTime: true, download: { historyMatched: true } },
+    gallery: { night: { businessDay: date }, comparison: { complete: true, snapshot: scan } } });
+  const report = current();
+  assert.equal(report.snapshot.affected, 0);
+  assert.equal(report.candidate.checked, false);
+  assert.ok(report.issues.some(i => i.key === "source"));
+  scan.categories = 1;
+  assert.ok(current().issues.some(i => i.key === "catalog-paths"));
+  for (const status of ["parents", "binding"]) {
+    scan.status = status;
+    assert.equal(current().snapshot, null);
+    assert.ok(current().issues.some(i => i.key === status));
+  }
+});
+
+test("夜间核对按规格去重，明确区分数据差异和未取得数值", () => {
+  const shared = { status: "review", source: true, cards: 2, counts: { unpriced: 0 },
+    offers: { affected: 1, differences: { stock: 1 }, unknown: { discount: 1 } } };
+  const text = describe(summarize(day, { shared }));
+  assert.match(text, /1 个规格需复核：库存不同 1、折扣价无法核实 1/);
+  assert.doesNotMatch(text, /核对通过/);
+});
+
+test("未换版时区分当日已无待核价与旧版仍有待核价", () => {
+  const shared = { status: "review", source: false, cards: 669, counts: { unpriced: 0 },
+    proof: { history: true, receipt: false, scope: false } };
+  const saved = { pictured: 1, catalog: { date: "2026-12-12", list: () => ({ total: 1 }), unknownPrices: [{}] } };
+  const night = { businessDay: day, hasCategoryColumns: true, download: { submissionMatched: false, scopeConfirmed: false } };
+  const text = describe(summarize(day, { shared, saved, night }));
+  assert.equal(text.match(/回执/g).length, 1);
+  assert.equal(text.match(/范围证明/g).length, 1);
+  assert.match(text, /当日候选 669 张商品卡 · 待核价 0 项 · 待核对，未换版/);
+  assert.match(text, /留存版有 1 个规格需核价/);
+  assert.match(text, /商城候选未核实：提交回执、全店范围证明/);
+  assert.doesNotMatch(text, /同店下载历史/);
+  assert.doesNotMatch(text, /核对通过/);
+});
+
+test("日结异常仍报告候选，重试、换品和未完成不误报恢复", async () => {
+  const shared = { status: "review", source: true, cards: 20, priceKey: "a".repeat(64),
+    counts: { unpriced: 2, retry: 4, membershipIssues: 1 } };
+  const report = () => summarize(day, { online: true, shared });
+  const text = describe(report());
+  assert.match(text, /日结/);
+  assert.match(text, /候选 20/);
+  assert.match(text, /待核价 2/);
+  assert.match(text, /待重试 4/);
+  assert.doesNotMatch(text, /下载历史|aaaa/);
+  let state = null;
+  const sent = [];
+  const check = r => deliver(r, state, line => sent.push(line), next => { state = next; });
+  await check(report());
+  await check(report());
+  shared.priceKey = "b".repeat(64);
+  await check(report());
+  assert.equal(sent.length, 2);
+  for (const status of ["missing", "invalid", "pending", "failed"]) {
+    const partial = summarize(day, { online: true, shared: { status } });
+    await check({ ...batch(), issues: partial.issues.filter(item => item.key === "shared") });
+    assert.doesNotMatch(sent.at(-1), /已恢复/);
+  }
+});
+
 test("仅允许匹配的店主与应用；私聊必须取得成功回执", async () => {
   const owner = { open_id: "ou_fake", app_id: "fake" };
   const status = { appId: "fake", identities: { user: { openId: "ou_fake" } } };

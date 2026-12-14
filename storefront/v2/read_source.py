@@ -66,12 +66,14 @@ def read_source(payload, *, identities=None):
             code_match = re.fullmatch(r"(?:kw)?([0-9]{4})", unicodedata.normalize("NFKC", clean(code)), re.I)
             original = positive_money(price)
             # Owner's independent shop price, not a claim about platform eligibility.
-            offer = positive_money(discount) if integer(minimum) == 1 else None
+            minimum = integer(minimum)
+            offer = positive_money(discount)
             result.append({
                 "skuId": sku, "name": clean(name), "spec": clean(spec),
                 "code": code_match[1] if code_match else None, "originalPrice": float(original) if original else None,
-                "quantity": integer(quantity), "minimum": integer(minimum),
-                "shopDiscount": float(offer) if offer else None, "monthlySales": integer(sales),
+                "quantity": integer(quantity), "minimum": minimum,
+                "shopDiscount": float(offer) if offer and minimum == 1 else None, "monthlySales": integer(sales),
+                "tierDiscount": float(offer) if offer and minimum and minimum > 1 else None,
                 "noPromotion": clean(discount) == "无",
                 "paths": paths,
             })

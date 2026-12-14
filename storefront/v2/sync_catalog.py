@@ -90,7 +90,8 @@ def advance(before, after, tree):
     if diff.issues or not diff.ran or 5 * len(previous.keys() & current.keys()) < 4 * len(previous):
         raise ValueError("日期倒退、缺失旧规格或在售覆盖异常，保留上一版。")
     common = previous.keys() & current.keys()
-    fields = ("name", "spec", "code", "quantity", "originalPrice", "shopDiscount", "monthlySales")
+    fields = ("name", "spec", "code", "quantity", "originalPrice", "shopDiscount", "monthlySales",
+              "minimum", "tierDiscount", "noPromotion")
     changed = {key: sum(previous[i][key] != current[i][key] for i in common) for key in fields}
     tree, retained, pending = categories(tree, previous, current)
     report = {"from": old.day.isoformat(), "to": snapshot["date"], "total": new.source_rows,

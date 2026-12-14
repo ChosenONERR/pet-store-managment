@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { acceptNeed, summarizeNeeds } from "./needs.mjs";
+import { acceptNeed, summarizeNeeds, toTrialEntry } from "./needs.mjs";
+import needGuard from "../miniprogram/need_guard.js";
 
 const host = "127.0.0.1";
 const html = "text/html; charset=utf-8";
@@ -61,7 +62,7 @@ function imageType(bytes) {
   return "image/webp";
 }
 
-async function submit(req, res, answers) {
+async function submit(req, res, answers, recordFixture) {
   if (req.headers["content-type"]?.split(";")[0].trim() !== "application/json") {
     return send(req, res, 415, "请通过表单提交。");
   }
@@ -75,17 +76,31 @@ async function submit(req, res, answers) {
     }
     chunks.push(bytes);
   }
-  const answer = acceptNeed(Buffer.concat(chunks).toString("utf8"));
-  if (!answer) return send(req, res, 400, "请检查填写内容。");
-  const existing = answers.get(answer.id);
-  const normalized = JSON.stringify(answer);
-  if (existing && existing !== normalized) return send(req, res, 409, "本次填写已提交。");
-  if (!existing && answers.size >= 200) return send(req, res, 503, "试填已满。");
-  answers.set(answer.id, normalized);
-  send(req, res, existing ? 200 : 201, '{"ok":true}', json, surveyCsp);
+  return send(req, res, ...recordNeed(Buffer.concat(chunks).toString("utf8"), answers, recordFixture));
 }
 
-export async function startStorefrontV2(catalog, { port = 0, brandBytes } = {}) {
+function recordNeed(text, answers, recordFixture, mini = false) {
+  const answer = acceptNeed(text);
+  if (!answer) return [400, "请检查填写内容。"];
+  if (mini) answer.kind = "mini";
+  if (needGuard.containsContact(answer.wish) || needGuard.containsContact(answer.brand))
+    return [422, "请去掉联系方式后再提交。"];
+  const existing = answers.get(answer.id);
+  const entry = toTrialEntry(answer);
+  if (existing && existing.fingerprint !== entry.fingerprint) return [409, "本次填写已提交。"];
+  if (!existing && answers.size >= 200) return [503, "试填已满。"];
+  let status = existing ? 200 : 201;
+  if (!existing && recordFixture) {
+    const result = recordFixture(answer);
+    if (result === "conflict") return [409, "本次填写已提交。"];
+    if (result === "duplicate") status = 200;
+    else if (result !== "created") return [422, "仅限预审合成样本。"];
+  }
+  if (!existing) answers.set(answer.id, entry);
+  return [status, '{"ok":true}', json, surveyCsp];
+}
+
+export async function startStorefrontV2(catalog, { port = 0, brandBytes, recordFixture } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new TypeError("本机预览端口无效。");
   if (!["list", "detail", "media"].every(method => typeof catalog?.[method] === "function")) {
     throw new TypeError("本机商品目录接口无效。");
@@ -128,7 +143,7 @@ export async function startStorefrontV2(catalog, { port = 0, brandBytes } = {}) 
     if (path === surveySubmit) {
       if (req.method !== "POST") return methodNotAllowed(req, res, "POST");
       if (req.headers.origin === undefined) return send(req, res, 403, "请从本机问卷页面提交。");
-      return submit(req, res, answers);
+      return submit(req, res, answers, recordFixture);
     }
 
     const asset = assets.get(path);
@@ -174,5 +189,14 @@ export async function startStorefrontV2(catalog, { port = 0, brandBytes } = {}) 
   server.listen(port, host);
   await once(server, "listening");
   authority = `${host}:${server.address().port}`;
-  return { server, url: `http://${authority}`, ownerSummary: () => summarizeNeeds(answers) };
+  server.once("close", () => answers.clear());
+  const preview = { server, url: `http://${authority}`, ownerSummary: () => summarizeNeeds(answers) };
+  // Only the in-process fixture driver can mark a source as mini, not a browser.
+  if (recordFixture) preview.tryMini = (id, value, consent) => {
+    const wish = needGuard.normalizeWish(value);
+    if (consent !== true || !wish || !server.listening) return 422;
+    return recordNeed(JSON.stringify({ id, kind: "quick", pets: [], goods: [], brand: "", priority: "", wish }),
+      answers, recordFixture, true)[0];
+  };
+  return preview;
 }

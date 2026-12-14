@@ -27,7 +27,15 @@ export function lineStatus(product, count) {
   if (product.inStock === false || product.quantity === 0) return "缺货";
   if (!product.inStock || !Number.isInteger(product.quantity)) return "库存待确认";
   if (!unit(product)) return "价格待确认";
+  if (product.minimum !== undefined && (!Number.isSafeInteger(product.minimum) ||
+      product.minimum < 2 || product.minimum > 9999)) return "起购数待确认";
+  if (product.minimum > product.quantity) return "库存不足起购量";
+  if (count < product.minimum) return product.minimum + (product.stripsPerBox ? " 条" : " 件") + "起购，暂不计价";
   return count > product.quantity ? "库存不足，请减少数量" : "";
+}
+
+export function nextCount(product, count) {
+  return Math.max(count + 1, product?.minimum ?? 1);
 }
 
 export function createCart({ element, button, thumbnail }) {
@@ -96,7 +104,7 @@ export function createCart({ element, button, thumbnail }) {
     sync();
     if (increment && !quantities.has(id)) return false;
     cache.set(id, data);
-    const count = (quantities.get(id) ?? 0) + 1;
+    const count = nextCount(data, quantities.get(id) ?? 0);
     const reason = lineStatus(data, count);
     if (reason || count > 9999 || (!quantities.has(id) && quantities.size >= maxLines)) {
       message(reason || "购物车已满，请先整理", true);
@@ -105,7 +113,8 @@ export function createCart({ element, button, thumbnail }) {
     }
     quantities.set(id, count);
     save();
-    if (!increment) message(storage ? "已加入购物车" : "已加入，仅本页临时保存");
+    if (!increment) message((data.minimum ? "购物车已有 " + count + (data.stripsPerBox ? " 条" : " 件") : "已加入购物车")
+      + (storage ? "" : "，仅本页临时保存"));
     return true;
   }
 
@@ -131,14 +140,16 @@ export function createCart({ element, button, thumbnail }) {
       const row = element("li", "cart-line");
       const copy = element("div", "cart-copy");
       const name = element("b", "row-name", p?.name || "商品");
-      const extra = element("small", "fine", [p?.spec, p?.code].filter(Boolean).join(" · "));
+      const extra = element("small", "fine", [p?.spec, p?.code, p?.boxLabel || (p?.minimum && p.minimum + " 件起购")].filter(Boolean).join(" · "));
       const price = element("strong", "cart-price", warning || currency(unit(p) * qty));
-      if (!warning && qty > 1) price.append(element("small", "fine", "  （" + currency(unit(p)) + " × " + qty + "）"));
+      if (!warning && qty > 1) price.append(element("small", "fine", "  （" + currency(unit(p)) + " × " + qty + (p.stripsPerBox ? " 条" : "") + "）"));
       const tools = element("div", "stepper");
       const minus = button("", "−"), plus = button("", "+"), remove = button("remove", "移除");
-      plus.disabled = Boolean(lineStatus(p, qty + 1)) || qty >= 9999;
-      minus.setAttribute("aria-label", "减少一件");
-      plus.setAttribute("aria-label", "增加一件");
+      const next = nextCount(p, qty);
+      plus.disabled = Boolean(lineStatus(p, next)) || qty >= 9999;
+      minus.disabled = qty <= p?.minimum;
+      minus.setAttribute("aria-label", minus.disabled ? "已到起购量，可移除" : "减少一件");
+      plus.setAttribute("aria-label", next > qty + 1 ? "补到起购量" : "增加一件");
       minus.onclick = () => change(id, -1);
       plus.onclick = () => { void add(id, true); };
       remove.onclick = () => change(id, null);

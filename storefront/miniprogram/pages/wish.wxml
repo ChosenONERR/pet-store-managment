@@ -3,6 +3,7 @@
   <view class="sub">仅在本次试用中保存，不会发送给店主。请勿填写个人资料。</view>
   <textarea placeholder="例如：想要更小包装的成猫粮，鸡肉口味" maxlength="200" value="{{wish}}" bindinput="edit"/>
   <button bindtap="save" disabled="{{!wish}}">记下心愿</button>
+  <view class="sub" wx:if="{{hint}}">{{hint}}</view>
   <view class="heading" wx:if="{{wishes.length}}">本次心愿</view>
   <view class="row" wx:for="{{wishes}}" wx:key="*this">✦　{{item}}</view>
 </view>

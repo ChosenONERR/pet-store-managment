@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { openPetstarMerchantTab, releasePetstarMerchantTab } from './meituan_browser_context.mjs';
-import { rowFacts, selectDownload, submissionFacts } from './meituan_export_evidence.mjs';
+import { rowFacts, selectDownload, submissionFacts, nightExport, nightSubmissionExpression } from './meituan_export_evidence.mjs';
+import { fileURLToPath } from 'node:url';
+
+const shared = process.argv[2] === '--night-day'
+  ? nightExport(fileURLToPath(new URL('../agent/state/', import.meta.url)), process.argv[3]) : null;
 
 const PROXY = 'http://localhost:3456';
 const PRODUCT_URL = 'https://shangoue.meituan.com/#/reuse/sc/product/page/list/product/list';
@@ -123,7 +127,8 @@ async function invokeReactFrameClick(targetId, selector, text, modalOnly = false
     const handler = propKey && element[propKey]?.onClick;
     if (typeof handler !== 'function') return { called: false, reason: 'react-handler-missing' };
     const pageProducts = Number(root.body.innerText.match(/全部\\s+(\\d+)/)?.[1]) || null;
-    const dialogProducts = Number(scope.innerText.match(/下载全部共\\s*(\\d+)\\s*个商品/)?.[1]) || null;
+    // The history link lives in a Document, not a modal element with innerText.
+    const dialogProducts = ${modalOnly} ? Number(scope.innerText.match(/下载全部共\\s*(\\d+)\\s*个商品/)?.[1]) || null : null;
     const response = handler({
       currentTarget: element,
       target: element,
@@ -368,12 +373,17 @@ async function ensureRequiredExportFields(targetId) {
   })()`), 60000, 'the required inventory export fields to finish loading');
   const result = await evaluate(targetId, exportModalExpression(`(() => {
     const required = ${JSON.stringify(required)};
+    const optional = ${JSON.stringify(shared ? ['price', 'discount_price_view', 'min_sale_count', 'agg_tag_name'] : [])};
     const inputs = [...modal.querySelectorAll('input[type="checkbox"]')];
     const missing = required.filter((value) => !inputs.some((input) => input.value === value));
     if (missing.length) return { ok: false, missing };
     for (const value of required) {
       const input = inputs.find((candidate) => candidate.value === value);
       if (input && !input.checked) input.click();
+    }
+    for (const value of optional) {
+      const input = inputs.find(candidate => candidate.value === value);
+      if (input && !input.checked && !input.disabled) input.click();
     }
     return {
       ok: true,
@@ -393,7 +403,7 @@ async function ensureRequiredExportFields(targetId) {
 }
 
 async function runAttempt(attempt, globalStartedAt) {
-  const opened = await openPetstarMerchantTab(PRODUCT_URL);
+  const opened = await openPetstarMerchantTab(PRODUCT_URL, { newTabOnly: Boolean(shared) });
   const targetId = opened.targetId;
   if (!targetId) throw new Error('Could not create a background Chrome tab');
   let stage = 'page-open';
@@ -419,7 +429,20 @@ async function runAttempt(attempt, globalStartedAt) {
     if (!shopConfirmed) throw new Error('提交前未确认本店商品页面');
     const exportStartedAt = Date.now();
     stage = 'create-export';
-    const submission = await clickCreateExport(targetId);
+    if (shared && !shared.reserve()) {
+      const prior = shared.resume(before);
+      return { downloadUrl: prior.task.href, catalogEvidence: prior.evidence, attempt, recovered: true };
+    }
+    // Once reserved, never retry the submit or fall back to another click on a lost response.
+    let submission;
+    if (shared) {
+      try {
+        submission = await evaluate(targetId, exportModalExpression(nightSubmissionExpression(selectedFields)));
+      } catch { throw new Error('本次导出响应未能读取，请核对历史，禁止重提'); }
+      if (!submission) throw new Error('本次导出条件变化、门店异常或提交不唯一，禁止重提');
+    } else {
+      submission = await clickCreateExport(targetId);
+    }
 
     stage = 'track-export';
     while (Date.now() - exportStartedAt < EXPORT_TIMEOUT_MS) {
@@ -429,6 +452,8 @@ async function runAttempt(attempt, globalStartedAt) {
       const timed = tasks.map(task => ({ ...task, time: parseMeituanTaskTime(task.operationTime) }));
       const match = selectDownload(before, timed, submission, exportStartedAt);
       if (!match) continue;
+      // Even if the recovery record cannot be persisted, keep the original download.
+      try { shared?.remember(match.evidence); } catch { /* claim still forbids a second submit */ }
       return {
         downloadUrl: match.task.href,
         taskKey: match.task.key,

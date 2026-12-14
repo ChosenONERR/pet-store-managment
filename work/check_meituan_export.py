@@ -71,7 +71,14 @@ def match_history(rows, fingerprint, fetch=remote_hash):
              "uniqueTime": selected["time"] if selected else None, "deliveryVerified": False}, fingerprint)
 
 
-def check(day):
+def shared_match(rows, target, evidence):
+    # Match the task already downloaded by inventory. Never download again.
+    hits = [r for r in rows if sha256("\0".join(("catalog-task-v1", "34264452", r["id"]))
+                                      .encode("ascii")).hexdigest() == evidence["task_fingerprint"]]
+    return len(hits) == 1 and target + " " + hits[0]["time"] == evidence.get("task_time")
+
+
+def check(day, *, shared=None):
     target = (batch_day(day) + timedelta(days=1)).strftime("%Y.%m.%d")
     path = INVENTORY / f"{day} 美团导出商品库存情况.xlsx"
     size = path.stat().st_size
@@ -96,6 +103,8 @@ def check(day):
         sleep(1)
         if rows != evaluate(script):
             raise ValueError("下载列表仍在变化")
+    if shared is not None:
+        return {"historyMatched": fingerprint == shared["sha256"] and shared_match(rows, target, shared)}
     report, expected = match_history(rows, fingerprint)
     try:
         report["download"] = load_night(day, expected_task=expected)[2]["download"]

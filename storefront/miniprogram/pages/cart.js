@@ -23,7 +23,8 @@ Page({
     if (this.data.checking) return;
     const { id, by } = e.currentTarget.dataset;
     this.setData({ checking: true });
-    await getApp().change(id, Number(by));
+    const line = this.data.lines.find(item => item.id === id);
+    await getApp().change(id, Number(by), line?.minimum);
     return this.onShow();
   },
   browse() { getApp().browse({}); }

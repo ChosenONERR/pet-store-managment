@@ -57,8 +57,10 @@ import "./needs.js";
     const discount = formatPrice(product.discountPrice);
     const labels = [];
     if (discount || original) {
-      labels.push(element("span", "price-sale", discount || original), element("span", "price-tag", "到手价"));
+      labels.push(element("span", "price-sale", discount || original),
+        element("span", "price-tag", product.stripsPerBox ? "每条到手价" : product.minimum ? "每件到手价" : "到手价"));
       if (discount && original && showComparison) labels.push(element("del", "price-original", original));
+      if (product.minimum) labels.push(element("span", "minimum", product.boxLabel || product.minimum + " 件起购"));
     } else labels.push(element("span", "price-missing", "价格待确认"));
     parent.replaceChildren(...labels);
   }
@@ -114,7 +116,8 @@ import "./needs.js";
     const code = scalar(product.code);
     const shelf = shelfText(product.shelf);
     const stock = product.inStock === true ? "in" : product.inStock === false ? "out" : "unknown";
-    const available = element("span", "row-availability", { in: "有货", out: "缺货", unknown: "库存待确认" }[stock]);
+    const available = element("span", "row-availability", product.shortStock ? "库存不足起购量" :
+      { in: "有货", out: "缺货", unknown: "库存待确认" }[stock]);
     available.dataset.stock = stock;
     const meta = element("span", "row-meta");
     meta.append(element("span", "", code ? `货号 ${code}` : "货号待确认"),
@@ -129,7 +132,7 @@ import "./needs.js";
     open.addEventListener("click", () => openDetail(product, open));
     row.append(open);
     const choose = variantCount > 1;
-    if (choose || product.inStock && (product.originalPrice || product.discountPrice)) {
+    if (choose || product.inStock && !product.shortStock && (product.originalPrice || product.discountPrice)) {
       const add = button("add" + (choose ? " choose" : ""), choose ? "选规格" : "+");
       add.setAttribute("aria-label", (choose ? "选择规格 " : "加入购物车 ") + product.name);
       add.onclick = () => choose ? openDetail(product, add) : cart.add(product.id);
@@ -439,10 +442,12 @@ import "./needs.js";
       $("detail-spec").textContent = scalar(data.spec) || "待确认";
       $("detail-code").textContent = scalar(data.code) || "待确认";
       $("detail-shelf").textContent = shelfText(data.shelf) || "待确认";
+      const stockUnit = data.stripsPerBox ? "条" : "件";
       $("detail-quantity").textContent = !Number.isSafeInteger(data.quantity) || data.quantity < 0
-        ? "数量待确认" : data.quantity === 0 ? "缺货（0 件）" : `剩 ${data.quantity} 件`;
+        ? "数量待确认" : data.quantity === 0 ? `缺货（0 ${stockUnit}）` : `剩 ${data.quantity} ${stockUnit}`;
       putPrice($("detail-price"), data, true);
-      const canAdd = data.quantity > 0 && (data.originalPrice || data.discountPrice);
+      const canAdd = data.quantity >= (data.minimum ?? 1) && (data.originalPrice || data.discountPrice);
+      if (data.shortStock) $("detail-quantity").textContent += "，不足起购量";
       const action = button("gold-button", canAdd ? "加入购物车" : "想要这个商品？告诉我们");
       action.onclick = async () => {
         if (!canAdd) { detail.close(); ask([data.name, data.spec].join(" ")); return; }

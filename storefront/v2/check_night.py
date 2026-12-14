@@ -36,7 +36,8 @@ def compare(reference, night, expected_rows):
     if batch.source_rows != expected_rows or len(batch.specs) != expected_rows:
         raise ValueError("规格行数与日结记录不符")
     common = old.keys() & new.keys()
-    fields = ("name", "spec", "code", "quantity", "originalPrice", "shopDiscount", "monthlySales")
+    fields = ("name", "spec", "code", "quantity", "originalPrice", "shopDiscount", "monthlySales",
+              "minimum", "tierDiscount", "noPromotion")
     return {
         "businessDay": batch.day.isoformat(), "referenceDay": base.day.isoformat(),
         "specs": batch.source_rows, "selling": len(new),
@@ -68,6 +69,32 @@ def inspect_download(evidence, day, size, digest, expected_task=None):
     return {"recorded": True, "historyMatched": valid and task == expected_task,
             "submissionMatched": matched, "pageCountsAgree": counts_agree,
             "scopeConfirmed": matched and counts_agree and evidence.get("scope") == "all_products"}
+
+
+def shared_input(day, digest):
+    """Check the private handoff, not the ledger or a delivery receipt."""
+    batch_day(day)
+    marker = HISTORY.parent / f"night_export_{day}.ready.json"
+    path = INVENTORY / f"{day} 美团导出商品库存情况.xlsx"
+    if (not re.fullmatch(r"[a-f0-9]{64}", digest) or marker.is_symlink()
+            or not 0 < marker.stat().st_size <= 8192 or path.resolve(strict=True) != path
+            or not 0 < path.stat().st_size <= 16 * 1024 * 1024):
+        raise ValueError("原表或交接路径异常")
+    evidence = json.loads(marker.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
+    download = inspect_download(evidence, day, path.stat().st_size, digest)
+    if (not download["recorded"] or evidence.get("same_store") is not True
+            or evidence.get("single_new") is not True
+            or not re.fullmatch(r"[a-f0-9]{64}", evidence.get("task_fingerprint") or "")
+            or evidence.get("submission_fingerprint") not in (None, evidence["task_fingerprint"])):
+        raise ValueError("不能确认唯一的本店下载任务")
+    return evidence, download, pinned(path, digest)
+
+
+def load_shared(day, digest, identities):
+    evidence, download, raw = shared_input(day, digest)
+    groups, reference = reference_batch()
+    night = read_batch(raw, day, groups, identities=identities)
+    return reference, night, dict(compare(reference, night, len(identities)), download=download), evidence
 
 
 def load_night(day, *, identities=None, expected_task=None):

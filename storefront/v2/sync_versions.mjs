@@ -88,6 +88,13 @@ async function readVersion(path, day) {
 async function verify(payload) {
   if (payload.skuParents !== undefined) checkMembership(payload);
   const { catalog, reports } = await projectSyncPayload(payload, { fullGallery: true });
+  const counts = verifyCatalog(catalog);
+  if (catalog.date === reference && (catalog.list().total !== 821 || counts.pictured !== 821))
+    throw new Error("基准商品或图集不完整。");
+  return { catalog, reports, ...counts };
+}
+
+export function verifyCatalog(catalog) {
   const seen = new Set();
   const reachable = new Set();
   let offset = 0, pictured = 0, missingOptions = 0;
@@ -118,11 +125,11 @@ async function verify(payload) {
     offset = page.nextOffset;
     if (offset === null && seen.size !== page.total) throw new Error("商品分页回读不完整。");
   } while (offset !== null);
-  if (!seen.size || (catalog.date === reference && (seen.size !== 821 || pictured !== 821)))
+  if (!seen.size || seen.size !== catalog.list().total)
     throw new Error("基准商品或图集不完整。");
   if (catalog.variantSummary && reachable.size !== catalog.variantSummary.visible)
     throw new Error("多规格分页回读未覆盖全部可见规格。");
-  return { catalog, reports, pictured, missingOptions };
+  return { pictured, missingOptions };
 }
 
 export async function restoreLatest(dates, read) {

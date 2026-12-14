@@ -2,6 +2,79 @@
 
 本文件是新电脑、新 Codex 会话和维护人员接手本项目时的**统一入口**。它说明系统由什么组成、数据在哪里、每个脚本做什么，以及哪些脚本不能随意重跑。
 
+## 2026-12-14 店主夜间验收（本机只读，不启动任务）
+
+- 在 D 盘项目目录执行 `node storefront/v2/owner_check.mjs YYYY-MM-DD --night-audit`，日期是业务日，不是执行日期。该选项单独使用。依赖 Node、本机原有 Python 运行时、storefront/v2/check_night.py 的日结及原表校验。
+- storefront/v2/shared_night.mjs 的 auditNight 按日期读取 agent/state 下的 claim、matched、ready、最近健康日结及对应原表，核对唯一新增任务、时间、指纹、日结交接和规格总数。inspectShared 复核同批候选和结果；读取期间记录变化则停止。仅最近健康日结可完整验收，历史批次缺证据不可补签。
+- 仅输出当前环节、数量和核验结论；未通过或未就绪返回非零。不得用它创建导出、重做日结、修改经营资料、发消息或发布，不把店主验收作为商城独立生成候选的前置条件。回归：storefront/v2/sync_versions.test.mjs、work/test_storefront_owner.mjs。
+
+## 2026-12-14 既有夜间共享导出：独立回执与同批逐规格核对（待正常夜间实跑）
+
+- 店主授权接入。原日结 agent/run_sync_and_notify.ps1 → work/sync_meituan_inventory.ps1 -ShareNightExport → work/meituan_inventory_export.mjs --night-day。依赖本机已登录的本店商家页与浏览器代理。work/meituan_export_evidence.mjs 在专用新标签的商品框架短时观察原提交，按门店、导出字段、响应任务号和新增下载记录核对；长编号以原文比对。沿用 agent/state 下 night_export_业务日 的 claim、matched、ready 文件及脱敏指纹。错店、重复提交或结果不明不补点；无独立回执不得凭下载历史补签。禁止为验收盲目重跑日结或补建导出，不保存原始请求、响应、明文任务号或链接。
+- 原表就绪后独立启动 storefront/v2/shared_night.mjs。storefront/v2/trial_sync.py 复用 work/read_meituan_gallery.py 的同一次列表遍历，调用 work/meituan_snapshot_check.py 的 compare_values 对原表全部规格核对库存、原价、折扣价和起购数，不额外扫描。只在 outputs/customer_storefront_preview/shared_night_业务日_原表指纹/result.json 增加 offers 汇总；storefront/v2/owner_check.mjs 区分差异和无法核实，按规格去重。候选缺核对、存在差异、来源或明确全店范围不足均不放行。旧待核记录不追认，不凭数量或内容一致推断范围。
+- 回归入口：work/test_meituan_export_evidence.mjs、storefront/test_sync_catalog.py、storefront/v2/sync_versions.test.mjs、sync_transfer.test.mjs、work/test_storefront_owner.mjs。仅离线模拟、历史记录只读预览；未增加调度、经营写入、飞书通知或自动发布。下次正常日结后核对独立回执、范围、同批数值与保旧状态。
+
+## 2026-12-14 01:10 本店单次受控商品导出验收（已用完本次授权，禁止重提）
+
+- 店主只授权一次。独立后台标签打开「下载全部商品」，保留原有 16 个字段，点击一次「新增下载文件」；仅会话内核对本次导出响应 data.taskId 与新增成功记录、提交门店与记录来源/目标门店、当前文件。只确认 1 次提交、1 个新任务；独立实测，不调用经营日结或修改其提交方式。不记录请求、响应、链接、原始任务号或登录信息。已关闭自建标签。
+- 只读验收复用 work/check_meituan_export.py 的 remote_hash、storefront/v2/sync_catalog.py 的 read_batch、work/read_meituan_gallery.py 的 collect / compare_list、work/meituan_snapshot_check.py 的 compare_values。原表在内存复核，文件指纹一致。1085 个父商品、1363 个规格、850 个有效在售规格；四项数值对照商家列表均一致。不得据此回填夜间证据、写飞书、改美团、自动换版或发布。任何后续新增导出和日结接入均需先确认。
+
+## 2026-12-14 店主在线逐规格核对（只读诊断，不是导出回执）
+
+- 入口：D 盘项目下 node storefront/v2/owner_check.mjs YYYY-MM-DD --online。沿用健康日结、已授权本店后台、web-access、Python、历史下载与本机共享候选。work/read_meituan_gallery.py --compare-night 复用同一轮列表翻页，额外读取库存、原价、折扣价、起购数；图集预览的前后字段保持一致，必须达到预期图片数且连续两次顺序相同。普通采图不附加价格字段。
+- work/meituan_snapshot_check.py 仅由核对端调用。12/13 起比对健康日结、ready、原表、结果与候选指纹，核对全体规格 ID 及父商品和在售分类，按规格统计四项数值差异与无法验证数。只输出汇总，不保存平台标识或链接，不把数值变化当成导出遗漏或自动发消息。错批、归属变化、图集未核实均须复查。不会因内容一致签发提交或全店凭证；不创建导出，不改调度、经营数据或线上版本。
+- 离线验证：work/test_read_meituan_gallery.py、work/test_storefront_owner.mjs。完整检查仍依赖最新健康日结与可访问的本店历史，不能拿历史记录反推原提交；如需新增真实导出或更改日结采集流程须另行确认。
+
+## 2026-12-14 KW4025 五条档与共享夜间导出核对（本机，未切站）
+
+- 店主确认的 5 条档：storefront/v2/data.mjs 的 minimumOffer 仅在新批次具备完整联合指纹和有效多件折扣时按条计价；shop_index.mjs 按分换算盒价，cloud_catalog.mjs 校验起购数、条数及价格形态。不把包装原价当条价，不复用到同码 10 条档，失配仍拦截。v2/ui.js、cart.js 与 miniprogram/{source,basket,app}.js、pages/{home,catalog,cart}.wxml 展示起购量与盒价，按条增减，缺货不可加购。只读展示数据并操作本机购物车，不改变库存或结算。测试 mini.test.mjs、sync_transfer.test.mjs。
+- 原有夜间任务调用 work/meituan_inventory_export.mjs：invokeReactFrameClick 仅在下载弹窗范围内读取商品数，打开历史页时不读取 Document.innerText。work/test_meituan_export_evidence.mjs 离线覆盖。既有任务负责创建导出及交接，商城只消费同批原表和公开图片；未改变提交、重试或放行条件。禁止单独重跑真实导出、伪造回执或修改交接记录。
+- storefront/v2/shared_night.mjs 的 inspectShared 将原有来源判定拆成同店历史、提交回执和全店范围三个布尔值，必须全部通过。storefront/v2/owner_check.mjs、agent/notify_storefront_owner.mjs 按指定业务日只读核对候选与留存，提醒区分两版待核价数，同一份缺失证明只列一次。无 --send 不发消息、不更新回执。work/test_storefront_owner.mjs、storefront/v2/sync_versions.test.mjs 合成测试。无独立回执或全店范围证明仍保留原版；不改调度、不部署。
+
+## 2026-12-13 v2 多件起购计价（本机开发，未更新云端）
+
+- 同步读取：storefront/v2/read_source.py 只读已核验的商品下载原表，按起购数分开 shopDiscount 与 tierDiscount。check_night.py、sync_catalog.py 对比起购数、促销状态和多件折扣变化。沿用原共享候选入口；不另开导出、不改日结、数据表或计划任务。
+- 展示与传输：data.mjs 的 assemble/ minimumOffer 仅在当批父商品和 SKU 完整、单买无替代、库存与价格凭据可靠时展示每件价及起购数；按规格独立计价，不按货号合并、不推断单买价。旧凭据不补算。包装与起拍单位冲突、无有效价格等仍入核价清单并阻止切换。shop_index.mjs、cloud_catalog.mjs 保留独立起购门槛，禁止多件档伪装单买或归组；列表不发库存数。
+- 页面入口：v2/ui.js、ui.css、cart.js 及 miniprogram/source.js、basket.js、app.js、pages/{home,catalog,cart}。只读商品接口、用户本机匿名购物车键和数量；首次加购到起购量，之后逐件调整，少于当前起购量或超过余量不计价。不写库存、不支付。验证：data.test.mjs、mini.test.mjs、sync_transfer.test.mjs、storefront/test_sync_catalog.py。13 日下午样本仅本机内存重放，未重跑 SSH、修改留存或发布。
+
+## 2026-12-13 腾讯云真实商品私有验收（已结束，重跑或清理须另行确认）
+
+- 仅本次授权。普通账户通过已知主机校验，在新建私有目录 /tmp/petstar-private-6gGKZMjK（0700）存放 trial_bundle.mjs 生成的 22 个白名单文件、SHA256SUMS 和按 SHA256 命名的单份展示 JSON、3642 个 WebP（数据文件 0600）。SCP 后核实清单摘要及每个文件。未清理；不依赖临时目录作备份。未部署、未改 Nginx、未启动定时。
+- 手动入口 node storefront/v2/trial_private_send.mjs --check 只做本机预检；用新私有目录及已有 SSH 身份文件路径代替 --check 时固定到本次指定实例，连续首发与复测。依赖 Node 24、OpenSSH、D 盘 13 日 16:39 手动候选及已核验图集。只发经 sync_transfer.mjs 的 preparePrivateAudit 投影、指纹固定的展示字段和图，含货架、展示库存及相对排序；不传内部 ID、原始销量、原表、成本、顾客资料、配置或凭据。shop_index.mjs 保留零销量为零，避免误进热销。
+- trial_private_receive.mjs 仅接收固定摘要的 private-audit 版本；cloud_catalog.mjs 独立核验入口允许本批非单买规格无分组且双价为空。正式 checkManifest、prepareTransfer 仍拒绝此版本或缺价。按摘要一次返回缺图清单，二进制流只写不存在且校验过的图；既有文件损坏停止、不覆盖。全量回读后用 preview.mjs 随机回环端口对照搜索、分页、分类、详情及抽样媒体，随即停机，不生成切换记录。测试 sync_transfer.test.mjs；本批仅手动验收，不作为共享日结、夜间同步或发布凭据。
+
+## 2026-12-13 腾讯云 SSH 独立合成验收（已结束，不可盲目重跑）
+
+- 店主本轮授权：仅一次 SSH 隔离验收。先在指定实例以普通账号新建两个私有临时目录，`node storefront/v2/trial_bundle.mjs` 白名单增加 trial_ssh_probe.mjs，21 个文件经 SCP 传入程序目录后逐一核验 SHA256SUMS 并比对清单摘要。Node 24 运行 trial_smoke.mjs；无常驻进程、代理或配置改动。
+- 本机手动入口 `node storefront/v2/trial_ssh_send.mjs <目标IPv4> <本机身份文件路径> <新程序目录> <新数据目录>` 仅内置模拟商品，经已有 OpenSSH 严格主机核验和 sync_transfer.mjs 的 sendPacket 标准流发送到 cloud_receive.mjs。远端 trial_ssh_probe.mjs 按命令在同一进程内通过随机回环端口读取 preview.mjs 搜索、双规格、价格、数量及图集，检查清单不可见，并按预期版本键回滚模拟数据后关停。不接受真实商品输入；不存凭据，不开公网端口，不改站点或 DNS。重跑须另行授权并使用新目录。
+- 本轮临时留存：程序 /tmp/petstar-v2-aMIPX24w，模拟数据 /tmp/petstar-v2-trial-u9w3GF（3 份清单、2 张图、4 次版本记录含回退），目录权限 0700。无本轮运行进程；不得当作部署目录或直接用于真实业务。未主动清理，清理先确认。
+
+## 2026-12-13 商城独立接收、当日核价和需求恢复（仅本机）
+
+- `node --test storefront/v2/sync_transfer.test.mjs`：Node 内置模块运行，不连 SSH、不访问商家页。合成 ready → consume（注入固定读数）→ `sync_transfer.mjs` 的 transferChecked → shared_night.mjs 试选 → cloud_receive.mjs 子进程，标准输入输出逐张请求缺少的 SHA256 图，不传本机路径、内部商品/父键、月销量原数、成本、账号或原表。只接受已验证来源及数量、无锁、无异常的试选；读后复核记录。禁止绕开试选用 prepareTransfer 单独发送真实资料。
+- 查询代码从 data.mjs 拆至 `shop_index.mjs`，本机及演练复用搜索、分类、排序与规格；`cloud_catalog.mjs` 检查白名单字段、规格关系、库存、单买价和有序 WebP 图。接收端 `cloud_store.mjs` 只接系统临时目录 petstar-v2-trial- 加六位随机字符，存摘要命名的图片、商品清单、随机暂存及凭据和递增版本标记；本机文件系统须支持硬链接。回读通过才独占追加版本，同日冲突、旧版写入和坏图拒绝。follow 供本机 preview.mjs 回环按请求检查更新；current 启动时可跳过损坏版，rollback 校验当前键后追加旧版本，不删历史。禁止直接开放或当成生产部署入口。trial_bundle.mjs 演练白名单由 16 增至 20 项，不含发送端或私有数据。
+- 手动 `node storefront/v2/owner_check.mjs YYYY-MM-DD --candidate-prices` 独立于留存版 --prices 和 --online。只读当日 ready、result、candidate 和已有图集，candidatePrices 按来源、日期、摘要、待核集合及数量复核后调用原 price_report.mjs（依赖本机捆绑 Node artifact-tool），仅有待核项才在原 D 盘 v2_owner_price-* 目录新建私有 Excel 和检查图。不得用旧表代替，不自动通知、调度或写商品；sync_versions.test.mjs 模拟导出器测试，无实际清单输出。
+- `node storefront/v2/trial_owner_wishes.mjs --temporary` 在新建系统临时试验目录用 node:sqlite 备份固定三来源合成库，校验摘要后恢复到另一独立试验库并检查完整性、内容和防重。无真实答案、迁移、清理、服务器写入或对外读取接口。
+
+## 2026-12-13 店主分批核对、三来源需求及内测打包
+
+- `node agent/notify_storefront_owner.mjs YYYY-MM-DD` 仍默认预览。自 12/13 业务日起，`storefront/v2/owner_check.mjs` 另经 `shared_night.mjs` 的 inspectShared 只读指定日 ready、运行锁、结果和候选，核对来源、摘要及数量；商城缺件、未结束、失败、缺价、缺图及归属异常独立于日结显示，不是换版证明。consume 对新批次记录待核价集合摘要用于等量换品去重，通知只含固定说明及数量。禁止自动重试、重跑日结或代发；原在线发送授权限制不变。测试：sync_versions.test.mjs、work/test_storefront_owner.mjs。
+- `node storefront/v2/trial_owner_wishes.mjs --temporary`（Node 内置 SQLite）只在系统临时试验目录新建合成库；不带参数仍用原 D 盘演练库。owner_wishes.mjs 固定三份预审样本，网页两入口走 preview.mjs 回环，小程序心愿经进程内 tryMini 明确同意后使用同一校验、去重、needs.mjs 统计与只读回查。HTTP 拒绝伪造小程序来源。小程序 pages/wish.js、wish.wxml 复用 need_guard.js 的校验，仅会话暂存，不接收集服务。网页 needs.js 只认成功回执，超时保留输入，迟到响应不重置新内容，回归 needs_ui.test.mjs。无真实提交、详情路由、库结构变更或清理。
+- `node storefront/v2/trial_bundle.mjs` 用 Node 内置模块从 v2 和 miniprogram 复制 16 个演练文件至系统临时目录 petstar-v2-trial- 随机副本，写 SHA256SUMS，启动前后核对清单和摘要，子进程执行 trial_smoke.mjs 合成回环后退出。无真实商品、私有配置、经营工具或数据文件，不上传、部署、改域名或替换旧站。
+
+## 2026-12-13 夜间图片增量及隔离试选（替代下文「不刷新新图」）
+
+- 仅原共享夜间入口 `storefront/v2/shared_night.mjs YYYY-MM-DD` 经 `trial_sync.py` 调用 `shared_gallery.py`。前日 ready 与 result、candidate 指纹匹配且下载历史匹配时只继承其图片缓存；没有合适的前日记录才使用已核对的 12/13 私有样本图，绝不用它代替当日商品表或提交凭证。原表、商家列表、分类与历史核对后才允许取公开图，不新增导出。保留原人工试算不取图的限制。
+- 按规格、父商品、名称、原货号及规格归组隔离图片。完整有序来源摘要仅用于排队；新增/变化优先，轮查最多 5 个旧规格，合计最多 40 个规格，达到 160 次请求、已读 64 MiB 或 180 秒后不再启动新请求。调用 `work/read_meituan_gallery.py`、`work/meituan_gallery_cache.py`、`storefront/v2/sync_gallery.py`，依赖 curl、Pillow 和本机图集，按已有私有 gallery_fetch-* 约定落盘。只有两次稳定读取明确空封面且十个空图位才按撤图处理；失败保留同身份旧组，新的未完成组不推进指纹。候选记录 galleryCache 和统计，不记录 URL；图缺失、待重试、归属变化或缺证不得通过试选。
+- 手动 `node storefront/v2/shared_night.mjs --trial-switch YYYY-MM-DD` 仅在内存试选，经候选及留存版回读检查；候选缺失、来源不足或核对异常保旧，退出 2。无浏览器请求、不写账、不实际换版、不上传。回归：`work/test_read_meituan_gallery.py`、`storefront/test_sync_catalog.py` 与 `storefront/v2/sync_versions.test.mjs`。小程序调试副本 `outputs/xingban_mini_local` 选择「本机留存商品」，仅开发者工具 local=1 可读本机 11696，非手机预览。
+
+## 2026-12-13 共享夜间商品表（取代下文仅在健康日结中保存观察的限制）
+
+- D 盘主目录的原 Night、Weekly、NightRecovery 仍走 `agent/run_sync_and_notify.ps1`。仅实际昨日夜间同步且未跳过库存、未试算时，在飞书在线预检前调用原 `work/sync_meituan_inventory.ps1 -PrepareNightOnly`。准备阶段不入财务事务，复用原导出互斥和本店浏览器，尽量附带价格、折扣、起购及分类。正常财务阶段用 -ShareNightExport 复核同一 XLSX，继续原写表、公式校验、回滚和通知。准备失败保留原库存阶段的恢复路径；shared_preparation 和 storefront_handoff 的 started 仅指派发，不代表商城成功。未新增计划任务。
+- `work/meituan_inventory_export.mjs` 和 `work/meituan_export_evidence.mjs` 的 --night-day 使用私有 agent/state/night_export_YYYY-MM-DD.{claim,matched,ready}.json：提交前独占、成功任务脱敏指纹、下载完成后文件大小及 SHA-256。原件仍为 D 盘商品库存情况目录的业务日 XLSX。已占用且未就绪时仅可取回原门店、同任务指纹和时间的唯一成功项；未知提交或原表被替换需核查，禁止删标记重提。无原始任务号、链接、登录资料。手动导出不纳入。禁止盲目运行生产者。
+- `storefront/v2/shared_night.mjs YYYY-MM-DD` 是仅限本机的独立消费者（后台派发或失败后单独补跑），依赖 Node、捆绑 Python、openpyxl、Pillow、原浏览器代理、已登录的本店商品页和本机基准。经 trial_sync.py --shared、check_night.py、work/check_meituan_export.py 只读校验原表、本店下载历史元数据、全量规格和分类；不再下载整表，不读取健康日结来决定是否运行。只对同身份、同父商品、同序来源复用 12/12 基准和 12/13 私有试跑增量图，不刷新新图。本机 outputs/customer_storefront_preview/shared_night_业务日_原表摘要/ 下 running.pending 独占，candidate.json 为私有候选，result.json 为最后写入的核对摘要：checked、review 或 failed；残留锁先核查进程，禁止盲删。成功及待核不自动覆盖。未签发交付凭证，不接触账表、不变更美团商品、不通知、不发布、不替换留存。仅替代此前关于本机夜间候选的限制，不改变其他试验和上线边界。
+- 离线回归：work/test_night_sync_recovery.ps1（按告警内容区分两处配送费循环，不改账务行为）、work/test_meituan_export_evidence.mjs、storefront/test_sync_catalog.py、storefront/v2/sync_versions.test.mjs。真实跨日首次验收仍待 12/14 凌晨自然运行。
+
 ## 接手时的阅读顺序
 
 1. `AGENTS.md`：必须遵守的业务边界、财务口径和操作规则。
@@ -81,6 +154,18 @@
 - [`storefront/index.html`](storefront/index.html) 是样本静态入口。全店版手工运行 [`storefront/import_catalog.py`](storefront/import_catalog.py)（Python + openpyxl）只读指定本地美团「商品下载」工作表，校验后替换最小化快照。默认不使用对货表；`--photo-workbook` 调用 [`storefront/product_photos.py`](storefront/product_photos.py)（Pillow）仅作可选本地试配。正式图源优先验证美团本店商品接口授权，并未接入。再运行 `node storefront/preview.mjs --full` 生成全店单文件 HTML 与店主价格核对表，产物只写 `outputs/customer_storefront_preview/` 忽略目录。搜索覆盖快照，每页 30 项；四位货号首位 1–6 直接显示「X号架」，其他显示待确认；不展示批量价或后台导出说明。原始导出、图片匹配用内部码、库存数量、成本、订单和客户数据不打包。离线测试见 `storefront/README.md`。不得调用经营工具、改账、开启计划任务或对外发布；活动条件、图片授权、问卷、定时同步和部署另行验收。
 
 ## 本轮维护登记
+
+- 2026-12-13 商城开发试跑：在 D 盘主目录手动运行 `node storefront/v2/trial_sync.mjs YYYY-MM-DD [等待秒数]`，0–600 秒后进程内仅执行一次（不注册任务）。`trial_sync.py` 通过私有管道组合最近健康日结、同日原表、历史下载和已授权美团本店商家页的只读全店核对；依赖现有 web-access、Python、openpyxl、Pillow 与本机基准图。需先核对 Chrome 连接。检查同批规格身份、归属、分类及图序，结果不完整时不组装；完整时仅内存投影原表字段和能继承的旧图。共用 `sync_versions.mjs:verifyCatalog` 检查分页、库存、图片、规格可达性，另回读留存；待核返回 2，执行失败非零。无论退出码均不代表交付、最新图片已下载或发布。不触发日结、新建导出、签发凭证、写账、推送或覆盖商城。回归：`storefront/test_sync_catalog.py` 与 `storefront/v2/sync_versions.test.mjs`。
+- 2026-12-13 需求存档演练更新（替代下方单条试样入口说明）：`node storefront/v2/trial_owner_wishes.mjs` 用 Node 内置 SQLite 及两条预审合成样本在回环启动两次 `preview.mjs`，注入仅供演练的 recordFixture；每轮新建既有私有目录 `outputs/customer_storefront_preview/survey_persistence_trial/wish-demo-<uuid>.sqlite`。只存独立随机键、日期、来源与预审品牌和商品需求，不关联顾客，无到期清理。手动 `node storefront/v2/owner_wishes.mjs [起日 止日]` 在本机交互终端只读最近一轮样本，以北京时间日期过滤，禁止重定向。普通预览和小程序不存原文，不开读取接口，不使用真实资料或生产库、不改表结构、不迁移、不部署。
+
+- 2026-12-13 15:14 店主授权完成 Windows 入口切换，取代下方“工作副本”阶段：本机 `D:\pet_store\website` 为主目录。11 个 Petstar 任务仅修改执行参数和使用旧项目路径的工作目录，比对触发器、账号和任务设置。9 个有定时触发器，2 个历史授权任务无触发器，不手动运行。整点结束后改入口，不重复跑账。沿用 `agent/run_hidden_scheduled_job.vbs` 及 `run_hidden_watchdog.vbs`，后者经 `ensure_lark_event_bridge.ps1` 检查 `lark_event_bridge.ps1` 和 `codex_chat_bridge.py`。旧进程已退出，D 盘监听私聊唯一订阅，沿用既有 `D:\PetstarData\state` 消息去重和恢复机制。禁止同时启动 C 盘副本、覆盖配置或重放消息。不要用全量注册脚本做路径替换。
+- 同步由本机 Windows、已授权商家 Chrome 资料与飞书执行，不依赖网站进程。库存原表在 `D:\market-research\宠速星\商品库存情况`；图集程序按项目目录定位 `outputs/customer_storefront_preview`，后续必须从 D 盘启动。本次没有新增全店图片定时任务、自动发布或服务器登录态。C 盘旧图片未删除，旧审核目录仍不具备读取权限。上次迁移条目为历史记录。
+- `node storefront/v2/trial_owner_wishes.mjs`：按店主要求演练经确认不含个人信息的商品需求原文无固定到期日。只接受内置已核对合成商品文字，依赖 Node SQLite、`survey_store.mjs`、`needs.mjs` 与 `need_guard.js`，每次仅新建 `outputs/customer_storefront_preview/survey_persistence_trial/wish-trial-<uuid>.sqlite`；用独立随机标识模拟重试，关库后只读比对原文。无真实输入、网页读取接口、生产库或定时清理，不打印文字、不上传。正式回收需另验匿名化、告知、私有权限、备份及个人信息处置。
+
+- 2026-12-13 开发工作副本迁入 `D:\pet_store\website`，保留 Git 历史及未提交内容。复制时对 6,719 个文件逐项做 SHA-256 比对，重建了 `agent/state` 及两处印刷产物依赖联接；经营状态仍位于同一个 `D:\PetstarData\state`。旧输出 `outputs/customer_storefront_preview/shop_review_20261212-vornm395` 无读取权限，未迁入。C 盘原件仍被 11 个 Petstar 计划任务和旧工具引用，未迁移系统配置、未删除或停用原项目。禁止双开经营任务、启动第二个飞书监听或直接覆盖两侧文件；切换前须另获确认并核对后续变化。
+- 2026-12-13 私域需求试填保护：`storefront/miniprogram/need_guard.js` 纯本地规则，由小程序 `pages/wish.js` 和 Node 网页预览 `storefront/v2/preview.mjs` 共用。小程序仍不发请求；网页 `/api/survey` 对心愿或品牌中常见联系方式返回 422，`needs.js` 提示修改。只限合成资料，规则不能保证识别全部个人信息。`needs.mjs` 在内存存放选项、固定标签、填写标记和进程内随机密钥生成的去重摘要，按 UUID 判重，不在答卷集合保留自由文本，服务关闭时清空。试验包需同时包括 need_guard.js，不依赖外部服务。无读取路由、无真实顾客数据持久化或部署。手动验证 `node storefront/v2/trial_smoke.mjs` 及 `node --test storefront/v2/mini.test.mjs`。
+
+- 2026-12-13 私域需求本机合成验收：用 Node 运行 `storefront/v2/run.mjs` 的交互预览（含 `--open-local`、`--preview-saved`、`--preview-sync`，沿用各模式原有数据与依赖），在同一终端输入 1 回车。仅经营者进程读取本次网页试填内存，`needs.mjs` 统一 UUID 大小写，按固定品类词统计快速求购与需求表心愿，分开显示常购选项、偏好及未匹配数量。同份同类只计一次，不按人数或销量解释。无明细输出、无 HTTP 统计或下载入口、不落盘、不接微信或飞书，不收真实资料、不部署。`node storefront/v2/trial_smoke.mjs` 用合成问卷及心愿在临时回环端口验证来源合并、重试、冲突、品类计数与隐私边界后关闭。
 
 - 2026-12-13 商城店主提醒：`node agent/notify_storefront_owner.mjs YYYY-MM-DD` 仅预览；`--online` 同原 `storefront/v2/owner_check.mjs` 只读比对该店原表、下载历史及图集（Node、本机 Python、已授权商家页与原浏览器连接）。预览不调用飞书、不写回执；有待核项退出 2。只在另行授权后用 `--online --send` 通过 Windows 本机命名管道互斥，核对现有飞书 CLI 默认应用、用户与 `agent/state/lark_user_identity.json` 一致后由经营机器人单人私聊。仅发固定异常摘要及数量，不传商品明细、凭据或表格。核对失败、无成功消息回执或无法保存状态返回错误，不自动重试；发送后保存失败要先查私聊。独立 `agent/state/storefront_owner_notice.json` 仅原子记录业务日、异常摘要和事件摘要，同异常跨日静默、变化再报、完整检查恢复报一次，拒绝旧日覆盖。没有新增定时任务、顾客接口、经营数据或平台写入、发布或自动换版，禁止从网页或财务任务触发。
 - `storefront/v2/data.mjs` 在内存生成缺价规格身份摘要，不改变核价表或顾客字段；`sync_versions.mjs` 回读同时统计非默认规格缺图；`owner_check.mjs` 增加日期不匹配、规格歧义及缺图检查，图集问题分布和核价清单变化参与去重。仅检查留存商品，不代表校验或发布新批次。离线回归 `node --test storefront/v2/*.test.mjs work/test_storefront_owner.mjs`，飞书、发送状态及异常转换使用模拟数据。

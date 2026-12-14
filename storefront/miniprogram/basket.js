@@ -2,7 +2,8 @@ const { find } = require("./sample");
 function show(item) {
   const money = item.discountPrice || item.originalPrice;
   return { ...item, price: money ? money.toFixed(2) : "",
-    note: !item.inStock ? "暂时缺货" : !money ? "价格待确认" : "" };
+    note: !item.inStock ? "暂时缺货" : !money ? "价格待确认" :
+      item.shortStock || item.quantity < item.minimum ? "库存不足起购量" : "" };
 }
 function cart(rows, lookup = find) {
   let cents = 0, count = 0;
@@ -16,12 +17,13 @@ function cart(rows, lookup = find) {
       continue;
     }
     const line = show(item);
-    const note = line.note || (qty > item.quantity ? "余量不足" : "");
+    const below = !line.note && qty < item.minimum;
+    const note = line.note || (below ? item.minimum + (item.stripsPerBox ? " 条" : " 件") + "起购，暂不计价" : qty > item.quantity ? "余量不足" : "");
     if (!note) {
       cents += Math.round((item.discountPrice || item.originalPrice) * 100) * qty;
       count += qty;
     }
-    lines.push({ ...line, qty, note });
+    lines.push({ ...line, qty, note, below });
   }
   return { lines, count, total: (cents / 100).toFixed(2) };
 }

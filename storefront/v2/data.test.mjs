@@ -20,6 +20,24 @@ const source = (p, fields = {}) => ({ skuId: p.id, name: p.name, spec: p.spec, c
 const publicId = number => productKey(String(80000000000 + number));
 const get = (catalog, number) => catalog.detail(publicId(number));
 
+test("起购档须有同批完整证据；冲突或缺折扣不计价，单买替代不重复", () => {
+  const build = (fields = {}, spec = "2件起购", single = false) => {
+    const a = product(1, { spec, name:"猫条" }), b = product(2, { name:"猫条" });
+    const items = single ? [a, b] : [a];
+    return createCatalog({ snapshot:base(...items), skuParents:Object.fromEntries(items.map(p => [p.id,"a".repeat(64)])),
+      sourceRows:items.map(p => source(p, p === a ?
+        { minimum:2, tierDiscount:8, noPromotion:false, ...fields } : {})) });
+  };
+  const detail = get(build(), 1);
+  assert.deepEqual([detail.minimum, detail.originalPrice, detail.discountPrice], [2,10,8]);
+  assert.equal(get(build({ noPromotion:true, tierDiscount:null }),1).originalPrice, 10);
+  assert.ok(get(build({ quantity:1 }),1).shortStock);
+  assert.equal(build({tierDiscount:null}).unknownPrices.length, 1);
+  assert.equal(build({}, "5条/盒（2条起拍）").unknownPrices.length, 1);
+  assert.equal(build({}, "10件起购").unknownPrices.length, 1);
+  assert.equal(build({}, "2件起购", true).list().total, 1);
+});
+
 test("verified single discount is optional and independent of original; generic discounts never qualify", () => {
   const promos = [
     [{ verifiedSingleDiscount: 7 }, [10, 7]],

@@ -423,6 +423,9 @@ html:has(.product-sheet[open]) { overflow-y: hidden; }
   white-space:nowrap; font-weight:700;
 }
 .price-original { color:#999; font-size:12px; }
+.minimum { display:inline-block; color:#754001; font-size:12px; font-weight:700; white-space:nowrap; }
+.detail-price .minimum { margin-inline-start:6px; }
+.stepper button:disabled { opacity:.45; }
 .price-line { gap:1px 5px; }
 .add {
   position:absolute; bottom:3px; right:3px; border:6px solid transparent;

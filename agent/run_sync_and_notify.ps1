@@ -1597,7 +1597,26 @@ $syncWarnings = [Collections.Generic.List[string]]::new()
 $deliveryConflicts = [Collections.Generic.List[object]]::new()
 $operationalDegraded = $false
 $nightRecoveryRequired = $false
+$sharedPreparation = 'skipped'
 try {
+    # Prepare once outside the ledger transaction. Neither a Feishu outage nor
+    # an order failure should prevent a validated workbook reaching the shop.
+    $inventoryArgs = @{ SnapshotDate = $Date }
+    if ($Mode -eq 'night' -and -not $SkipSync -and -not $SkipInventory -and -not $DryRun -and
+        $Date.Date -eq [datetime]::Today.AddDays(-1)) {
+        $inventoryArgs.ShareNightExport = $true
+        $sharedPreparation = 'incomplete'
+        try {
+            $prepared = Invoke-JsonPowerShellScript $inventoryScript @{ SnapshotDate = $Date; PrepareNightOnly = $true }
+            if ($prepared.storefront_handoff -eq 'started') {
+                $inventoryArgs.WorkerStarted = $true
+                $sharedPreparation = 'started'
+            }
+        } catch {
+            # The normal inventory stage handles recovery using the same claim.
+            $global:LASTEXITCODE = 0
+        }
+    }
     $stage = Invoke-WithRetry 'preflight' { Test-SyncPreflight } 5
     $preflightResult = $stage.value
     # The schema read uses the Feishu user credential and can be the first
@@ -1682,8 +1701,11 @@ try {
         }
         if (-not $SkipInventory) {
             try {
-                $stage = Invoke-WithRetry 'inventory_sync' { Invoke-JsonPowerShellScript $inventoryScript @{ SnapshotDate = $Date } } 2
+                $stage = Invoke-WithRetry 'inventory_sync' { Invoke-JsonPowerShellScript $inventoryScript $inventoryArgs } 2
                 $inventoryResult = $stage.value
+                if ($inventoryResult.storefront_handoff -eq 'failed') {
+                    $syncWarnings.Add('商城接收库存表失败，请检查独立交接记录；经营日结继续。')
+                }
                 if ([int]$inventoryResult.new_kw_count -gt 0) {
                     $syncWarnings.Add("发现 $([int]$inventoryResult.new_kw_count) 个新KW，已加入SKU成本主表并标记为缺少成本，请补充单位成本。")
                 }
@@ -2005,6 +2027,7 @@ try {
         delivery_fee_alert = $deliveryAlertResult
         delivery_fee_alert_receipt_error = $deliveryReceiptsError
         inventory_sync = $inventoryResult
+        shared_preparation = $sharedPreparation
         pending_gift_reconciliation = $giftReconcileResult
         pending_gift_alert = $giftAlertResult
         refund_observation_alert = $refundAlertResult
@@ -2084,6 +2107,7 @@ try {
         sent = $failureSent
         notification_suppressed = $failureNotificationSuppressed
         data_committed = $postCommitFailure
+        shared_preparation = $sharedPreparation
         error = $failureReason
         runtime_context = Get-SafeRuntimeContext
         stages = $stageTelemetry

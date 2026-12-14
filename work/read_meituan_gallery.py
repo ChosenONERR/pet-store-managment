@@ -64,9 +64,12 @@ for (const tr of body.querySelectorAll(':scope > tr[data-row-key]')) {
     if (!product || String(product.id) !== tr.dataset.rowKey) return null;
     const {id,name,picture,pictureList,skuList} = product;
     rows.push({id,name,cover:picture?.split("@")[0],images:pictureList,
+        emptyGallery:picture === "" && pictureList.length === 10 && pictureList.every(value=>value === ""),
         tags: tree && product.tagList?.map(t=>[t.id,t.name,t.level,t.parent_id,t.valid]),
         tagCount: tree && product.tagCount,
-        specs:skuList.map(s=>({id:s.id, spec:s.specName, code:s.sourceFoodCode}))});
+        specs:skuList.map(s=>({id:s.id, spec:s.specName, code:s.sourceFoodCode,
+            ...(typeof checkOffers !== "undefined" ? {stock:s.stock, price:s.price?.value,
+                unit:s.price?.unit, minimum:s.skuMinOrderCount, discount:s.discountPrice} : {})}))});
 }
 return {page,total,rows,tree};
 """
@@ -99,7 +102,7 @@ def merchant():
         proxy("close?target=" + tab)
 
 
-def preview_order(evaluate, page, product):
+def preview_order(evaluate, page, product, *, read=READ):
     """Confirm an unusual slot layout using the shop's read-only thumbnail preview."""
     key = product["id"]
     if not re.fullmatch(r"[0-9]{1,16}", str(key)):
@@ -123,6 +126,8 @@ def preview_order(evaluate, page, product):
     const layers=[...d.querySelectorAll('.roo-modal')].filter(m=>m.textContent.includes('预览商品图片'));
     const m=layers.find(m=>!layers.some(other=>other!==m && m.contains(other)));
     """
+    # Two equal partial renders do not establish the order of the complete group.
+    expected = sum(url != "" for url in product["images"])
     previous = None
     for _ in range(24):
         sleep(.5)
@@ -132,7 +137,7 @@ def preview_order(evaluate, page, product):
             return imgs.length && imgs.every(i=>i.complete && i.naturalWidth>0)
               ? imgs.map(i=>i.src.split('@')[0]) : null;
         """)
-        if current and current == previous:
+        if current and len(current) == expected and current == previous:
             break
         previous = current
     else:
@@ -153,7 +158,7 @@ def preview_order(evaluate, page, product):
             break
     else:
         raise ValueError("预览窗口未退出，停止本次读取")
-    after = evaluate(READ)
+    after = evaluate(read)
     if not after or after["page"] != page or not any(
             all(p.get(k) == product.get(k) for k in ("id", "name", "specs", "images", "cover"))
             for p in after["rows"]):
@@ -181,10 +186,12 @@ def confirmed_order(product):
             == [url.removeprefix("http:").removeprefix("https:") for url in preview])
 
 
-def collect(evaluate, *, categories=None, preview_ids=()):
+def collect(evaluate, *, categories=None, preview_ids=(), check_offers=False):
     items, seen, total = {}, set(), None
     preview_count = 0
     script = READ if categories is None else "const checkCategories=true;" + READ
+    if check_offers:
+        script = "const checkOffers=true;" + script
     for page in range(1, 101):
         deadline = monotonic() + 20
         while monotonic() < deadline:
@@ -204,6 +211,11 @@ def collect(evaluate, *, categories=None, preview_ids=()):
                 raise ValueError("本店分类树缺失或翻页期间发生变化")
             if page == 1:
                 categories.extend(data["tree"])
+        if any(p.get("emptyGallery") for p in part):
+            sleep(.5)
+            again = evaluate(script)
+            if not again or again["page"] != page or again["rows"] != part:
+                raise ValueError("空图状态仍在变化")
         for product in part:
             if product["id"] in seen or not product["specs"]:
                 raise ValueError("商品重复或缺少规格")
@@ -211,7 +223,7 @@ def collect(evaluate, *, categories=None, preview_ids=()):
             if (preview_count < 4 and layout_issue(product["images"])
                     and any(str(spec["id"]) in preview_ids for spec in product["specs"])):
                 preview_count += 1
-                product["preview"] = preview_order(evaluate, page, product)
+                product["preview"] = preview_order(evaluate, page, product, read=script)
             for spec in product["specs"]:
                 key = spec["id"]
                 if type(key) is not int or not 0 < key < 2**53 or str(key) in items:
@@ -242,6 +254,8 @@ def match(row, product, spec, reasons=None):
         # same SKU in the independent workbook is also blank.
         return skip("unverifiedCode")
     images = list(product["images"])
+    if product.get("emptyGallery") is True and product.get("cover") == "" and images == [""] * 10:
+        return []
     issue = layout_issue(images)
     if issue:
         if not confirmed_order(product):
@@ -428,12 +442,18 @@ def compare_list(identities, active, reference, items, tree, *, categories=None)
 
 
 def compare_night(day):
-    from check_night import load_night
-    identities, tree = {}, []
+    from check_night import HISTORY, load_night
+    from meituan_snapshot_check import compare_snapshot
+    original = HISTORY.read_bytes()
+    identities, tree, block = {}, [], {}
     reference, night, report = load_night(day, identities=identities)
     with merchant() as evaluate:
-        items, total, pages = collect(evaluate, categories=tree, preview_ids=night[2])
-    result = compare_list(identities, night[2], reference[2], items, tree)
+        items, total, pages = collect(evaluate, categories=tree, preview_ids=night[2], check_offers=True)
+    result = compare_list(identities, night[2], reference[2], items, tree, categories=block)
+    if result["complete"] and day >= "2026-12-13":
+        result["snapshot"] = compare_snapshot(day, original, night, block, items, total)
+    if HISTORY.read_bytes() != original:
+        raise ValueError("检查期间日结发生变化")
     print(json.dumps(dict(night=report, pages=pages, products=total, variants=len(items), comparison=result)))
     if not result["complete"]:
         sys.exit(2)

@@ -26,6 +26,9 @@ export function describe(report, recovered = false) {
   const scope = !online ? "仅本机预览" : issues.some(i => i.key === "night") ? "未核对商家页" : "含商家页核对";
   const lines = ["星伴商城 · " + title, "业务日 " + day + "（" + scope + "）"];
   if (local) lines.push("留存版 " + local.date + " · 有图 " + local.pictured + "/" + local.total);
+  if (report.candidate) lines.push("当日候选 " + report.candidate.cards + " 张商品卡 · "
+    + (report.candidate.unpriced === 0 ? "待核价 0 项 · " : "")
+    + (report.candidate.checked ? "核对通过，未换版" : "待核对，未换版"));
   // Only owner_check's fixed Chinese summaries, never source rows or CLI logs.
   for (const issue of issues) lines.push("· " + issue.message);
   if (issues.some(i => i.key === "price") && local?.date === day && !issues.some(i => i.key === "rollback"))

@@ -14,7 +14,8 @@
     <image class="tile-photo" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp/>
     <view class="pic" wx:else>{{item.icon || '暂无图片'}}</view>
     <view class="title">{{item.name}}</view><view class="sub">{{item.spec}}</view>
-    <text class="price">¥{{item.price}}</text><text class="badge">到手价</text>
+    <view class="sub" wx:if="{{item.minimum}}">{{item.boxLabel || item.minimum+' 件起购 · 按件计价'}}</view>
+    <text class="price">¥{{item.price}}</text><text class="badge">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
     <text class="was" wx:if="{{item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text>
   </view></view>
 </view>

@@ -5,8 +5,42 @@ import test from "node:test";
 import sample from "../miniprogram/sample.js";
 import basket from "../miniprogram/basket.js";
 import source from "../miniprogram/source.js";
+import { lineStatus, nextCount } from "./cart.js";
+
+test("双端购物车：起购量、余量不足与旧数量失效，金额按分试算", () => {
+  const row = { id:"x", minimum:10, quantity:12, inStock:true, originalPrice:1, discountPrice:0.8 };
+  const sum = n => basket.cart({ x:n }, () => row);
+  assert.equal(nextCount(row, 0), 10);
+  assert.equal(nextCount(row, 10), 11);
+  assert.equal(sum(10).total, "8.00");
+  assert.equal(sum(11).total, "8.80");
+  assert.equal(lineStatus(row, 10), "");
+  assert.ok(lineStatus(row, 9));
+  assert.equal(sum(9).total, "0.00");
+  assert.equal(sum(9).lines[0].below, true);
+  row.quantity = 9;
+  assert.ok(lineStatus(row, 10));
+  assert.equal(sum(10).total, "0.00");
+  assert.ok(basket.show(row).note);
+});
 
 const require = createRequire(import.meta.url);
+test("五条装只按条计价，五条 9.85 元，库存或数量不够不计入", () => {
+  const row = { id:"x", minimum:5, stripsPerBox:5, originalPrice:null, discountPrice:1.97,
+    inStock:true, quantity:6 };
+  assert.equal(nextCount(row, 0), 5);
+  const sum = x => basket.cart({ x }, () => row);
+  assert.equal(sum(5).total, "9.85");
+  assert.equal(sum(6).total, "11.82");
+  assert.match(sum(4).lines[0].note, /5 条起购/);
+  row.quantity = 0;
+  row.inStock = false;
+  assert.equal(basket.show(row).price, "1.97");
+  assert.equal(basket.show(row).note, "暂时缺货");
+  assert.equal(sum(5).total, "0.00");
+  assert.equal(lineStatus(row, 5), "缺货");
+});
+
 test("本机图：限制来源、同图去重、失败可重试、翻页后不串图", async () => {
   const jobs = [];
   globalThis.wx = { downloadFile: options => jobs.push(options) };
@@ -96,11 +130,30 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     assert.equal(cart.data.total, "19.90");
     await cart.change(click({ id, by: -1 }));
     assert.equal(cart.data.count, 0);
+    const original = app.source;
+    app.source = { detail: async () => ({ ...sample.find(id), minimum:10, quantity:11, originalPrice:0.8, discountPrice:null }) };
+    await app.change(id, 1);
+    assert.equal(app.lines[id], 10);
+    await app.change(id, 1);
+    assert.equal(app.lines[id], 11);
+    await cart.onShow();
+    assert.equal(cart.data.total, "8.80");
+    await cart.change(click({id, by:-1}));
+    assert.equal(cart.data.total, "8.00");
+    await cart.change(click({id, by:-1}));
+    assert.equal(cart.data.count, 0);
+    app.source = original;
     await catalog.search({ detail: { value: "测试心愿" } });
     catalog.wish();
     wish.onShow();
     wish.save();
     assert.deepEqual(app.wishes, ["测试心愿"]);
+    wish.edit({ detail: { value: "微信：sample_id" } });
+    wish.save();
+    assert.deepEqual(app.wishes, ["测试心愿"]);
+    wish.edit({ detail: { value: "KW2099 猫条 15g × 20" } });
+    wish.save();
+    assert.equal(app.wishes[0], "KW2099 猫条 15g × 20");
     assert.deepEqual(stored, {});
     await catalog.search({ detail: { value: "" } });
     assert.equal(catalog.data.items.length, 5);

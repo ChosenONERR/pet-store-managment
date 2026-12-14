@@ -25,7 +25,14 @@ function product(p) {
       throw new Error("价格格式不符");
   }
   const thumb = "/media/thumb/" + p.id;
+  if (p.minimum !== undefined && (!Number.isSafeInteger(p.minimum) || p.minimum < 2 || p.minimum > 9999))
+    throw new Error("起购数不符");
+  if (p.stripsPerBox !== undefined && (p.stripsPerBox !== 5 || p.minimum !== 5 ||
+      p.originalPrice !== null || !p.discountPrice || typeof p.boxLabel !== "string"))
+    throw new Error("盒装价格不符");
   return { id: p.id, name: p.name, spec: p.spec, category: p.category, code: p.code, shelf: p.shelf,
+    ...(p.minimum ? { minimum:p.minimum, shortStock:p.shortStock === true } : {}),
+    ...(p.stripsPerBox ? { stripsPerBox:p.stripsPerBox, boxLabel:p.boxLabel } : {}),
     originalPrice: p.originalPrice, discountPrice: p.discountPrice, inStock: p.inStock,
     variantCount: p.variantCount || 1, thumb: p.thumb === thumb ? origin + thumb : "" };
 }

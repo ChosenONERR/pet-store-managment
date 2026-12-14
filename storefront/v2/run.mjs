@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { loadCatalog, loadShop, loadSyncCandidate } from "./data.mjs";
 import { startStorefrontV2 } from "./preview.mjs";
+import { formatNeeds } from "./needs.mjs";
 
 // This entry point is deliberately separate from both server release trial runners.
 export async function runPreview([basePath, reviewPath, sourcePath, pythonExecutable, port = "18482"] = []) {
@@ -24,6 +25,18 @@ async function startLocalReview() {
     console.log("原端口正忙，本次使用临时端口，购物车与原窗口分开。");
     return startStorefrontV2(catalog, { port: 0 });
   }
+}
+
+function withOwnerConsole(preview) {
+  if (process.stdin.isTTY) {
+    console.log("输入 1 并回车查看本次试填统计（不含文字明细）。");
+    const input = createInterface({ input: process.stdin });
+    input.on("line", line => {
+      if (line.trim() === "1") console.log(formatNeeds(preview.ownerSummary()));
+    });
+    preview.server.once("close", () => input.close());
+  }
+  return preview.url;
 }
 
 function openWindowsBrowser(url) {
@@ -48,7 +61,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         galleries: reports.at(-1).galleries, variants: catalog.variantSummary }));
       if (skipped?.length) console.warn("最新记录未通过检查，已回退至 " + catalog.date);
       if (args[0] === "--preview-saved") {
-        const { url } = await startStorefrontV2(catalog);
+        const url = withOwnerConsole(await startStorefrontV2(catalog));
         console.log("本机留存版本预览：" + url);
       }
     } else if (args[0] === "--check-sync" || args[0] === "--preview-sync") {
@@ -56,24 +69,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.log(JSON.stringify({ reports, displayed: catalog.list().total, variants: catalog.variantSummary,
         regular: catalog.regularPrices.length, unknown: catalog.unknownPrices.length }));
       if (args[0] === "--preview-sync") {
-        const { url } = await startStorefrontV2(catalog);
+        const url = withOwnerConsole(await startStorefrontV2(catalog));
         console.log(`商城同步候选 · 独立本机预览：${url}`);
       }
     } else {
-      const { url, server, ownerSummary } = await (open ? startLocalReview() : runPreview(args));
+      const url = withOwnerConsole(await (open ? startLocalReview() : runPreview(args)));
       console.log(`宠速星商城 · 本机预览：${url}`);
-      if (process.stdin.isTTY) {
-        console.log("输入 1 并回车查看本次试填统计（不含文字明细）。");
-        const input = createInterface({ input: process.stdin });
-        input.on("line", line => {
-          if (line.trim() !== "1") return;
-          const s = ownerSummary();
-          console.log("试填 " + s.total + " 份 · 快速求购 " + (s.sources.quick ?? 0)
-            + " 份 · 商品心愿 " + s.wishes + " 条 · 品牌建议 " + s.brands + " 条");
-          console.log("宠物", s.pets, "常购", s.goods, "偏好", s.priority);
-        });
-        server.once("close", () => input.close());
-      }
     }
     if (open) {
       console.log("预览期间请保留此窗口，关闭窗口即可停止本次预览。");

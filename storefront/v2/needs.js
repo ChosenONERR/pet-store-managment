@@ -2,6 +2,10 @@ for (const form of document.querySelectorAll(".need-form")) {
   const button = form.querySelector("button");
   const status = form.querySelector('[role="status"]');
   let last, id;
+  let revision = 0;
+  const changed = () => { revision++; status.textContent = ""; };
+  form.addEventListener("input", changed);
+  form.addEventListener("reset", changed);
   form.onsubmit = async event => {
     event.preventDefault();
     if (button.disabled) return;
@@ -17,20 +21,36 @@ for (const form of document.querySelectorAll(".need-form")) {
       return;
     }
     const content = JSON.stringify(answer);
+    const submitted = revision;
     button.disabled = true;
     status.textContent = "提交中…";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       if (last !== content) id = crypto.randomUUID();
       last = content;
       const response = await fetch("/api/survey", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, ...answer })
+        body: JSON.stringify({ id, ...answer }), signal: controller.signal
       });
-      if (!response.ok) throw new Error();
+      if (revision !== submitted) return;
+      if (response.status === 422) {
+        status.textContent = "请去掉手机号、微信号或邮箱，只填写商品需求。";
+        return;
+      }
+      if (response.status === 409) {
+        status.textContent = "这次填写已提交过，请核对内容。";
+        return;
+      }
+      if (![200, 201].includes(response.status) || (await response.json())?.ok !== true) throw new Error();
+      if (revision !== submitted) return;
       form.reset();
-      status.textContent = "试填成功！本次需求仅在预览期间暂存。";
+      status.textContent = "试填成功！本次预览只保留统计，不保存文字原文。";
     } catch {
-      status.textContent = "没有收到提交回执，请稍后重试。";
-    } finally { button.disabled = false; }
+      if (revision === submitted) status.textContent = "未收到回执，内容已保留，请重试。";
+    } finally {
+      clearTimeout(timer);
+      button.disabled = false;
+    }
   };
 }
