@@ -413,6 +413,7 @@ def build_prompt(
     else:
         phase = """
 当前是普通对话。查询、解释可直接回答且 actions 为空。“刷新简账、补发日结、同步平台数据”可返回对应维护动作；纯非财务待办可直接返回AddTodo/CompleteTodo由专用执行器处理，不写“待确认”也不提前声称成功。其他经营数据修改仍返回动作及待确认说明，不得声称已执行。
+商城同步不是经营同步。涉及商城不要返回 SyncPlatformData 或 RefreshLedger，也不能自行创建导出；提示店主单独发「同步商城」或「商城同步状态」。仅重发某天日结时只返回该日期的 SendDailySummary，不重新同步。
 """.strip()
     return f"""{BASE_GUIDANCE}
 

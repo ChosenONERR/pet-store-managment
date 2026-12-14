@@ -9,6 +9,7 @@ import { preparePrivateAudit, prepareTransfer, sendTrial, transferChecked } from
 import { startStorefrontV2 } from "./preview.mjs";
 import { auditCatalog, checkManifest, cloudCatalog, sha } from "./cloud_catalog.mjs";
 import { consume } from "./shared_night.mjs";
+import { verifyNightImages } from "./owner_check.mjs";
 
 const day = "2026-12-12";
 const picture = webpPrefix + "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
@@ -29,6 +30,21 @@ function catalog(date = day, price = 8, photo = picture, zeroLast = false) {
   return index;
 }
 const temp = () => mkdtemp(join(tmpdir(), "petstar-v2-trial-"));
+
+test("店主离线回读覆盖多规格和翻页，重复图片按内容计一次，损坏或缺图拒绝通过", async () => {
+  const check = input => verifyNightImages({}, day, 6, 7, async (_, options) => {
+    assert.equal(options.fullGallery, true);
+    return { catalog: input };
+  });
+  const view = catalog();
+  const stats = await check(view);
+  assert.deepEqual(stats, { pages: 2, visible: 7, references: 21, files: 1,
+    bytes: Buffer.from(picture.slice(webpPrefix.length), "base64").length });
+  await assert.rejects(check({ ...view, date: "2026-12-13" }));
+  await assert.rejects(check({ ...view, media: () => Buffer.from("invalid") }));
+  await assert.rejects(check({ ...view, media: (kind, id, n) => n === 1 ? null : view.media(kind, id, n) }));
+  await assert.rejects(check({ ...view, detail: id => ({ ...view.detail(id), name: "不一致" }) }));
+});
 
 test("多件价往返后仍有起购门槛，不允许转为单买、归组或丢失门槛", () => {
   const { doc, image } = prepareTransfer(catalog());

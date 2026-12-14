@@ -2,6 +2,20 @@
 
 本文件是新电脑、新 Codex 会话和维护人员接手本项目时的**统一入口**。它说明系统由什么组成、数据在哪里、每个脚本做什么，以及哪些脚本不能随意重跑。
 
+## 2026-12-14 经营日结与商城分开（本节优先于旧的夜间共用流程）
+
+- agent/run_sync_and_notify.ps1、work/sync_meituan_inventory.ps1：正常经营同步仍按原计划核账，昨日库存只保留财务自己的按日独占导出与恢复记录，不再启动商城进程。飞书 SendDailySummary 经 petstar_cli.py 用指定日期、night、SkipSync、ForceResend 只读重发；不调美团、不启动账表事务、不处理赠品、不覆盖夜间健康状态。后台繁忙不能答复已发送。
+- agent/lark_event_bridge.ps1：仅从当前授权用户原始私聊文本接收「同步商城」（允许请帮我、现在、一下、商品/数据等有限整句变体），10 分钟内有效。商城同步状态只读；确认、群聊、模拟预览、模型动作、过期重放均不能授权。agent/codex_chat_bridge.py 不提供导出工具。按消息摘要独占新增 agent/state/storefront_request_<摘要>.json，隐藏子进程 StorefrontJob 再核身份、互斥执行；结果在同处 storefront_result_<摘要>.txt，经现有私聊回执发送；不自动清理。忙时拒绝并发请求，不补提；失联看下载历史，不盲目重跑。
+- storefront/v2/owner_sync.mjs：仅监听器派发。依赖 Node、项目 Python、已登录的本机美团、现有图片缓存。work/meituan_inventory_export.mjs 独立目录独占登记后最多新增一次「下载全部商品」，链接经私有管道交给 storefront/v2/trial_sync.py、work/check_meituan_export.py，核对唯一任务指纹、时间、链接、本店、原表、完整分页商品和全部规格身份、分类及库存/原价/折扣/起购量；不以数量替代内容，不伪造平台全量声明。仅取公开展示图增量，不回写平台。
+- outputs/customer_storefront_preview/owner_sync_<摘要>/ 私有保存当次请求摘要、脱敏导出凭据、候选及结果；上级 owner_cache.json 只引用可复用的图集缓存，owner_checked.json 仅在完整核对、回读且无异常时指向通过的候选。临时随机 .pending 原子替换，不自动清理。两者均非线上指针；禁止上传、发布、改账、暴露原表或下载地址。旧 shared_night.mjs 仍可单独消费已有批次，无权新增导出。未登记新定时任务。
+- 离线回归：work/test_night_sync_recovery.ps1、work/test_storefront_command.ps1、storefront/test_sync_catalog.py、storefront/v2/owner_sync.test.mjs。只用模拟消息、导出、工作簿和私有临时目录；不发消息、不连后台。
+
+## 2026-12-14 店主夜间验收可选全店图集回读（仅本机）
+
+- D 盘项目下 `node storefront/v2/owner_check.mjs YYYY-MM-DD --night-audit --verify-images`。沿用下方只读验收入口和依赖；仅追加此参数才读全店图片，普通检查和夜间任务不变。
+- storefront/v2/shared_night.mjs 将核验过的当批候选交给 owner_check.mjs 的 verifyNightImages，复用 data.mjs、sync_transfer.mjs 及 cloud_catalog.mjs 的本机展示投影和私有清单验证。在内存逐页对比列表、逐规格对比详情、按内容去重核对 WebP 指纹及大小。前后复查交接、结果与候选；文件损坏、读取失败、批次变化均不报通过。只输出汇总，不写文件、不联网、不发通知、不上传、不换版。图集通过不补签任务来源或全店范围。
+- 回归：storefront/v2/sync_transfer.test.mjs、storefront/v2/sync_versions.test.mjs；覆盖重复图片、非默认规格、缺图、图片损坏、详情差异、检查中途批次变化和错误脱敏。
+
 ## 2026-12-14 店主夜间验收（本机只读，不启动任务）
 
 - 在 D 盘项目目录执行 `node storefront/v2/owner_check.mjs YYYY-MM-DD --night-audit`，日期是业务日，不是执行日期。该选项单独使用。依赖 Node、本机原有 Python 运行时、storefront/v2/check_night.py 的日结及原表校验。

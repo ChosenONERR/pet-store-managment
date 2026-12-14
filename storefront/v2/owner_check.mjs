@@ -1,10 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
+import { isDeepStrictEqual, promisify } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { restoreSync } from "./sync_versions.mjs";
 import { inspectShared, candidatePrices, auditNight } from "./shared_night.mjs";
 import { writePriceReport } from "./price_report.mjs";
+import { projectSyncPayload } from "./data.mjs";
+import { preparePrivateAudit } from "./sync_transfer.mjs";
+import { auditCatalog, checkAuditManifest, checkImage } from "./cloud_catalog.mjs";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -153,6 +156,36 @@ export async function checkOwner(day, online = false, prices = false) {
   return report;
 }
 
+// Rebuild the private display in memory only. Never use this path to switch or send a batch.
+export async function verifyNightImages(payload, day, cards, visible, project = projectSyncPayload) {
+  const { catalog } = await project(payload, { fullGallery: true });
+  if (catalog.date !== day || catalog.list().total !== cards || catalog.variantSummary.visible !== visible)
+    throw Error("商品覆盖不一致");
+  const { doc, image } = preparePrivateAudit(catalog);
+  const files = checkAuditManifest(doc), view = auditCatalog(doc, image);
+  if (doc.rows.length !== visible) throw Error("详情数量不一致");
+  let bytes = 0, references = 0, pages = 0;
+  for (const [key, limit] of files) {
+    const data = image(key);
+    checkImage(data, key, limit);
+    bytes += data.length;
+  }
+  for (const row of doc.rows) {
+    if (!isDeepStrictEqual(view.detail(row.id), catalog.detail(row.id))) throw Error("详情不一致");
+    references += 1 + row.gallery.length;
+  }
+  let offset = 0;
+  do {
+    const query = { mode: "browse", offset };
+    const page = catalog.list(query);
+    if (!isDeepStrictEqual(view.list(query), page) || (page.nextOffset !== null && !(page.nextOffset > offset)))
+      throw Error("列表不一致");
+    pages++;
+    offset = page.nextOffset;
+  } while (offset !== null);
+  return { pages, visible, references, files: files.size, bytes };
+}
+
 export function describeAudit(result) {
   const messages = {
     date: "业务日无效。", claim: "尚未找到本批次的导出记录，请核对计划运行时间。",
@@ -160,6 +193,7 @@ export function describeAudit(result) {
     ready: "下载任务已匹配，尚无原表交接记录。", ledger: "健康日结尚未生成或与交接记录不符。",
     workbook: "日结或原表复核未通过。", conflict: "本店任务、交接记录或规格数不一致。",
     changed: "检查期间批次变化，请稍后复查。", invalid: "记录格式或文件核验异常。",
+    images: "候选商品或图集回读失败，请检查本机文件和读取权限，保留原版。",
     missing: "尚无商城候选结果。", pending: "商城核对仍在进行。", failed: "商城核对失败，请检查原批次。"
   };
   if (messages[result.stage]) return messages[result.stage];
@@ -170,7 +204,12 @@ export function describeAudit(result) {
     result.products + " 个商品，" + result.specs + " 个规格，" + result.cards + " 张商品卡。"
   ];
   if (!result.offers) lines.push("本批未记录同批数值核对，不能追认。");
-  else if (!result.offers.affected) lines.push("库存、原价、折扣价、起购数均一致。");
+  if (result.images) {
+    const { pages, visible, references, files, bytes } = result.images;
+    lines.push("本机图集回读通过：" + pages + " 页、" + visible + " 个规格详情、" + references +
+      " 处图片引用，去重后 " + files + " 个文件（" + (bytes / 1048576).toFixed(1) + " MiB）。");
+  }
+  if (result.offers?.affected === 0) lines.push("库存、原价、折扣价、起购数均一致。");
   const { issues } = candidateSummary({ ...result, status: result.stage, source: result.history && result.receipt && result.scope });
   for (const issue of issues) {
     if (issue.key === "night-offers" || issue.key.startsWith("candidate-")) lines.push(issue.message);
@@ -181,8 +220,9 @@ export function describeAudit(result) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , day, ...options] = process.argv;
-  if (options.length === 1 && options[0] === "--night-audit") {
-    const result = await auditNight(day, d => probe("storefront/v2/check_night.py", "--business-day", d));
+  if (options[0] === "--night-audit" && (options.length === 1 || (options.length === 2 && options[1] === "--verify-images"))) {
+    const result = await auditNight(day, d => probe("storefront/v2/check_night.py", "--business-day", d),
+      root, options.length === 2 ? verifyNightImages : null);
     console.log("夜间验收（仅本机只读）" + (result.stage === "date" ? "" : " · " + day));
     console.log(describeAudit(result));
     if (result.stage !== "checked") process.exitCode = 2;

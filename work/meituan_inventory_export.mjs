@@ -4,7 +4,17 @@ import { openPetstarMerchantTab, releasePetstarMerchantTab } from './meituan_bro
 import { rowFacts, selectDownload, submissionFacts, nightExport, nightSubmissionExpression } from './meituan_export_evidence.mjs';
 import { fileURLToPath } from 'node:url';
 
-const shared = process.argv[2] === '--night-day'
+const owner = process.argv[2] === '--storefront-request';
+function ownerClaim(key, day) {
+  if (!/^[0-9a-f]{64}$/.test(key || '')) throw new Error('Invalid storefront request');
+  const folder = fileURLToPath(new URL('../outputs/customer_storefront_preview/owner_sync_' + key + '/', import.meta.url));
+  const claim = JSON.parse(fs.readFileSync(path.join(folder, 'request.json'), 'utf8'));
+  if (claim.key !== key || claim.day !== day || !(Date.now() - claim.at >= 0 && Date.now() - claim.at < 600000))
+    throw new Error('Expired storefront request');
+  // The same message must not be reservable on a different calendar day.
+  return nightExport(folder, day);
+}
+const shared = owner ? ownerClaim(process.argv[3], process.argv[4]) : process.argv[2] === '--night-day'
   ? nightExport(fileURLToPath(new URL('../agent/state/', import.meta.url)), process.argv[3]) : null;
 
 const PROXY = 'http://localhost:3456';
@@ -468,7 +478,7 @@ async function runAttempt(attempt, globalStartedAt) {
     }
     throw new Error('未取得唯一匹配的成功下载任务');
   } catch (error) {
-    const diagnostics = await captureDiagnostics(targetId, stage, attempt, error);
+    const diagnostics = owner ? null : await captureDiagnostics(targetId, stage, attempt, error);
     error.stage = stage;
     error.diagnostics = diagnostics;
     throw error;
@@ -484,7 +494,9 @@ async function main() {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
       const result = await runAttempt(attempt, globalStartedAt);
-      process.stdout.write(JSON.stringify({ ...result, totalAttempts: attempt }));
+      process.stdout.write(JSON.stringify(owner
+        ? { downloadUrl: result.downloadUrl, catalogEvidence: result.catalogEvidence }
+        : { ...result, totalAttempts: attempt }));
       return;
     } catch (error) {
       failures.push({

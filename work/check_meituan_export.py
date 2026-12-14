@@ -40,7 +40,7 @@ for (const row of rows) {
 return result;
 """
 
-def remote_hash(url):
+def remote_bytes(url):
     if not re.fullmatch(r"https://s3plus[.]sankuai[.]com/[a-zA-Z0-9_./%+=&~-]+[.]xlsx(?:[?][a-zA-Z0-9_./%+=&~-]+)?", url):
         raise ValueError("不支持的文件来源")
     result = subprocess.run(
@@ -51,7 +51,11 @@ def remote_hash(url):
     raw, _, status = result.stdout.rpartition(b"\n")
     if result.returncode or status != b"200" or not raw.startswith(b"PK\x03\x04") or len(raw) > LIMIT:
         raise ValueError("下载不完整")
-    return sha256(raw).hexdigest()
+    return raw
+
+
+def remote_hash(url):
+    return sha256(remote_bytes(url)).hexdigest()
 
 
 def match_history(rows, fingerprint, fetch=remote_hash):
@@ -78,13 +82,7 @@ def shared_match(rows, target, evidence):
     return len(hits) == 1 and target + " " + hits[0]["time"] == evidence.get("task_time")
 
 
-def check(day, *, shared=None):
-    target = (batch_day(day) + timedelta(days=1)).strftime("%Y.%m.%d")
-    path = INVENTORY / f"{day} 美团导出商品库存情况.xlsx"
-    size = path.stat().st_size
-    if path.resolve(strict=True) != path or not 0 < size <= LIMIT:
-        raise ValueError("原表路径或大小异常")
-    fingerprint = export_fingerprint(path, size)
+def history_rows(target):
     with merchant() as evaluate:
         def until(script):
             for _ in range(32):
@@ -103,6 +101,17 @@ def check(day, *, shared=None):
         sleep(1)
         if rows != evaluate(script):
             raise ValueError("下载列表仍在变化")
+    return rows
+
+
+def check(day, *, shared=None):
+    target = (batch_day(day) + timedelta(days=1)).strftime("%Y.%m.%d")
+    path = INVENTORY / f"{day} 美团导出商品库存情况.xlsx"
+    size = path.stat().st_size
+    if path.resolve(strict=True) != path or not 0 < size <= LIMIT:
+        raise ValueError("原表路径或大小异常")
+    fingerprint = export_fingerprint(path, size)
+    rows = history_rows(target)
     if shared is not None:
         return {"historyMatched": fingerprint == shared["sha256"] and shared_match(rows, target, shared)}
     report, expected = match_history(rows, fingerprint)

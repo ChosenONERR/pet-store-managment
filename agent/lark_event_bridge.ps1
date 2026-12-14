@@ -1,10 +1,11 @@
 ﻿param(
     [string]$ProjectRoot,
-    [ValidateSet('Live', 'Initialize', 'Inspect', 'Replay', 'FlushAcks', 'RetryPending')]
+    [ValidateSet('Live', 'Initialize', 'Inspect', 'Replay', 'FlushAcks', 'RetryPending', 'StorefrontJob')]
     [string]$Mode = 'Live',
     [int]$ReplayHours = 24,
     [string]$ChatName = '宠速星经营管家',
-    [string]$RetryChangeId = ''
+    [string]$RetryChangeId = '',
+    [string]$RequestHash
 )
 
 $ErrorActionPreference = 'Stop'
@@ -448,6 +449,10 @@ function Invoke-CodexAndReply($Event, [string]$AuthorizedOpenId, [string]$Messag
     }
 
     $actions = @($codexResult.actions)
+    if ($MessageText -match '商城' -and @($actions | Where-Object { $_.action -in @('SyncPlatformData','RefreshLedger') }).Count) {
+        $null = Send-Acknowledgement $AuthorizedOpenId '商城与经营账表分开处理。同步商品请单独发「同步商城」，查询进度请发「商城同步状态」。未执行经营同步。' $Event.message_id 'clarify'
+        return $true
+    }
     Set-ReplenishmentExpirySourceFacts $actions $MessageText $Event
     $todoActions=@($actions|Where-Object {$_.action -in @('AddTodo','CompleteTodo')})
     if($todoActions.Count -gt 0){
@@ -861,6 +866,7 @@ function Invoke-PetstarSyncAction([string]$Action, $Arguments, $Event) {
     }
     $output = & $pythonExe $petstarCli @syncArguments | Out-String
     try { $result = $output | ConvertFrom-Json } catch { throw '经营同步返回了无法解析的结果' }
+    if ($result.skipped) { throw "本次未执行：$($result.reason)。请稍后重试。" }
     if (-not $result.ok) { throw '经营同步没有成功完成' }
     return $result
 }
@@ -2376,6 +2382,102 @@ function Invoke-RefundNoticeReply($Event, [string]$AuthorizedOpenId, [string]$Me
     return $true
 }
 
+function Invoke-StorefrontCommand($Event, [string]$Owner) {
+    if (!$Owner -or $Event.sender_id -cne $Owner -or $Event.sender_type -cne 'user' -or
+        $Event.message_type -cne 'text' -or $Event.chat_type -cne 'p2p' -or
+        $Event.content -isnot [string] -or $Event.message_id -cnotmatch '^om_[a-zA-Z0-9_-]+$') { return $false }
+    $text = $Event.content.Trim()
+    if ($text -match '^(商城同步状态|查询商城同步状态|商城同步结果)[？?。]?$') {
+        $reply = Get-StorefrontStatus
+    } elseif ($text -match '^(?:请|麻烦)?(?:帮我)?(?:现在|立即)?同步(?:一下)?商城(?:商品|数据)?[！!。]?$') {
+        $epoch = 0L
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if (![long]::TryParse([string]$Event.create_time,[ref]$epoch) -or $epoch -lt $now-600000 -or $epoch -gt $now+60000) {
+            $reply = '指令时间无法核实或已超过 10 分钟，没有创建导出。需要同步请重新发送「同步商城」。'
+        } else {
+            $hash = Get-MessageHash $Event.message_id
+            $claim = Join-Path $stateRoot "storefront_request_$hash.json"
+            if (Test-Path -LiteralPath $claim) {
+                $reply = '已接收过这条商城指令，不会重复导出。可发「商城同步状态」查询。'
+            } else {
+                try {
+                    $payload = @{owner=(Get-MessageHash $Owner); at=$now} | ConvertTo-Json -Compress
+                    $stream = [IO.File]::Open($claim,'CreateNew','Write','None')
+                    try {
+                        $bytes = [Text.Encoding]::UTF8.GetBytes($payload)
+                        $stream.Write($bytes,0,$bytes.Length)
+                    } finally { $stream.Dispose() }
+                    $null = Start-Process -FilePath $powershellExe -WindowStyle Hidden -WorkingDirectory $ProjectRoot -ArgumentList @(
+                        '-NoProfile','-ExecutionPolicy','Bypass','-File','agent\lark_event_bridge.ps1','-Mode','StorefrontJob','-RequestHash',$hash)
+                    $reply = '商城同步已受理，核对后会单独回复。本次不执行经营日结。'
+                } catch { $reply = '商城同步未能正常启动。请先核对任务状态，不会自动重提。' }
+            }
+        }
+    } else { return $false }
+    $null = Send-Acknowledgement $Owner $reply $Event.message_id 'shop-request'
+    return $true
+}
+
+function Get-StorefrontStatus {
+    $last = Get-ChildItem -LiteralPath $stateRoot -Filter 'storefront_request_*.json' -File |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if (!$last -or $last.BaseName -cnotmatch '^storefront_request_([0-9a-f]{64})$') { return '暂无飞书手动同步记录。' }
+    $key = $Matches[1]
+    $receipt = Join-Path $stateRoot "storefront_result_$key.txt"
+    $time = $last.LastWriteTime.ToString('MM-dd HH:mm')
+    if (Test-Path -LiteralPath $receipt) { return "$time｜" + [IO.File]::ReadAllText($receipt) }
+    if ($last.LastWriteTimeUtc -lt [datetime]::UtcNow.AddMinutes(-30)) { return "$time｜未取得完成回执，请核对美团下载历史，勿重复提交。" }
+    return "$time｜商城同步已受理，尚未取得完成回执。"
+}
+
+function Invoke-StorefrontJob([string]$Owner, [string]$Key) {
+    if (!$Owner -or $Key -cnotmatch '^[a-f0-9]{64}$') { throw '无效商城任务' }
+    $claim = Get-Content -LiteralPath (Join-Path $stateRoot "storefront_request_$Key.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+    $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [long]$claim.at
+    if ($age -lt 0 -or $age -gt 600000 -or $claim.owner -cne (Get-MessageHash $Owner)) { throw '商城指令失效' }
+    $receipt = Join-Path $stateRoot "storefront_result_$Key.txt"
+    $job = [Threading.Mutex]::new($false,'Local\PetstarStorefrontJob')
+    $export = [Threading.Mutex]::new($false,'Local\PetstarMeituanInventoryExport')
+    $running = $locked = $false
+    try {
+        try { $running = $job.WaitOne(0) } catch [Threading.AbandonedMutexException] { $running = $true }
+        if (Test-Path -LiteralPath $receipt) { return }
+        if ($running) {
+            try { $locked = $export.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+        }
+        if (!$locked) {
+            $reply = '已有同步或导出在运行，本次未新建任务。请稍后查看进度。'
+        } else {
+            $reply = '商城同步未完成，请核对美团登录和下载历史。未换版，不会自动重新导出。'
+            $result = & node (Join-Path $ProjectRoot 'storefront\v2\owner_sync.mjs') $Key | ForEach-Object {
+                if ($_ -eq 'export-finished' -and $locked) {
+                    $export.ReleaseMutex()
+                    $locked = $false
+                } else { $_ }
+            }
+            if ($LASTEXITCODE -eq 0) {
+                $summary = $result | ConvertFrom-Json
+                if ($summary.status -eq 'checked') {
+                    $reply = "商城本机候选核对通过：$($summary.cards) 个商品卡片，核对 $($summary.specs) 个规格。未发布到线上。"
+                } elseif ($summary.status -eq 'review') {
+                    $reply = "商城暂未换版：缺图 $($summary.missing)，待核价 $($summary.unpriced)，待复查图集 $($summary.galleryIssues)，规格归属变化 $($summary.membershipIssues)，规格冲突 $($summary.ambiguous)。"
+                } elseif ($summary.status -eq 'failed') {
+                    $reply = "商城同步未通过（$($summary.reason)），保留上版。请核对下载记录和商品差异，不会自动重提。"
+                }
+            }
+        }
+    } catch { $reply = '商城同步中断，请先核对下载记录。未发布，不会自动重提。' }
+    finally {
+        if ($locked) { $export.ReleaseMutex() }
+        if ($running) { $job.ReleaseMutex() }
+        $export.Dispose()
+        $job.Dispose()
+    }
+    [IO.File]::WriteAllText($receipt,$reply,[Text.Encoding]::UTF8)
+    $sent = Send-Acknowledgement $Owner $reply $Key 'shop-result'
+    if (!$sent.sent) { throw '商城回执发送失败，已进入消息重试队列' }
+}
+
 function Process-Event([string]$Line, [string]$AuthorizedOpenId, [switch]$BypassConfirmation) {
     $script:lastProcessFailure = $null
     $script:lastProcessRetryable = $false
@@ -2388,6 +2490,7 @@ function Process-Event([string]$Line, [string]$AuthorizedOpenId, [switch]$Bypass
 
     $messageText = [string]$event.content
     if (-not $BypassConfirmation -and -not $script:previewMode -and -not $script:confirmedExecution) {
+        if (Invoke-StorefrontCommand $event $AuthorizedOpenId) { return $true }
         if (Invoke-RefundReturnReply $event $AuthorizedOpenId $messageText) { return $true }
         if (Invoke-RefundNoticeReply $event $AuthorizedOpenId $messageText) { return $true }
         $confirmationResult = Invoke-ConfirmationFlow $event $AuthorizedOpenId $messageText
@@ -2766,6 +2869,10 @@ function Invoke-RecentMessageReplay([string]$AuthorizedOpenId) {
 
 $script:handledMessageHashes = Get-HandledMessageHashes
 $authorizedOpenId = Get-CurrentUserOpenId
+if ($Mode -eq 'StorefrontJob') {
+    Invoke-StorefrontJob $authorizedOpenId $RequestHash
+    exit 0
+}
 
 if ($Mode -eq 'RetryPending') {
     $result = Invoke-PendingConfirmationRetry $authorizedOpenId $RetryChangeId

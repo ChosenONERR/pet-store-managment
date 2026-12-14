@@ -101,7 +101,7 @@ export async function inspectShared(day, base = root) {
 }
 
 // Owner diagnostics only: do not make the independent worker wait for ledger success.
-export async function auditNight(day, checkWorkbook, base = root) {
+export async function auditNight(day, checkWorkbook, base = root, verifyImages = null) {
   if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) ||
       new Date(day).toISOString().slice(0, 10) !== day) return { stage: "date" };
   const state = join(base, "agent/state");
@@ -133,6 +133,20 @@ export async function auditNight(day, checkWorkbook, base = root) {
     const night = await checkWorkbook(day);
     if (night?.businessDay !== day || !night.download?.recorded) return { stage: "workbook" };
     const shared = await inspectShared(day, base);
+    let images;
+    if (verifyImages && shared.proof && shared.evidenceKey === hash(raw[2]) && shared.specs === night.specs) {
+      try {
+        const { folder } = await handoff(day, base);
+        const result = await localBytes(join(folder, "result.json"), 8192);
+        const candidate = await localBytes(join(folder, "candidate.json"), 4194304);
+        if (hash(result) !== shared.resultKey || hash(candidate) !== JSON.parse(result).candidateHash)
+          return { stage: "changed" };
+        images = await verifyImages(JSON.parse(candidate), day, shared.cards, JSON.parse(result).visible);
+        const after = await inspectShared(day, base);
+        if (after.resultKey !== shared.resultKey || after.evidenceKey !== shared.evidenceKey)
+          return { stage: "changed" };
+      } catch { return { stage: "images" }; }
+    }
     for (const i of files.keys()) {
       if (!(await read(i)).equals(raw[i])) return { stage: "changed" };
     }
@@ -143,7 +157,7 @@ export async function auditNight(day, checkWorkbook, base = root) {
     const scope = shared.proof.scope && night.download.scopeConfirmed === true;
     const passed = shared.status === "checked" && receipt && scope;
     return { stage: passed ? "checked" : "review", history, receipt, scope, products: shared.products,
-      specs: shared.specs, cards: shared.cards, offers: shared.offers, counts: shared.counts };
+      specs: shared.specs, cards: shared.cards, offers: shared.offers, counts: shared.counts, images };
   } catch (e) {
     return { stage: e.code === "ENOENT" ? stage : "invalid" };
   }

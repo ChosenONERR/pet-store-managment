@@ -2,9 +2,7 @@
     [string]$InventoryPath,
     [string]$WorkRoot,
     [datetime]$SnapshotDate = [datetime]::Today,
-    [switch]$ShareNightExport,
-    [switch]$PrepareNightOnly,
-    [switch]$WorkerStarted
+    [switch]$ShareNightExport
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,12 +17,6 @@ $skuDiscoveryPath = Join-Path $projectRoot 'agent\sync_sku_master_by_identity.ps
 $inventoryDirectory = 'D:\market-research\宠速星\商品库存情况'
 $snapshotDate = $SnapshotDate.Date
 $stateRoot = Join-Path $projectRoot 'agent\state'
-if ($PrepareNightOnly) {
-    if ($InventoryPath -or $WorkerStarted -or $snapshotDate -ne [datetime]::Today.AddDays(-1)) {
-        throw '独立准备只允许昨日新导出'
-    }
-    $ShareNightExport = $true
-} else {
 if (-not (Test-Path -LiteralPath $metaPath)) { throw '缺少简版工作簿元数据' }
 $meta = Get-Content -LiteralPath $metaPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $spreadsheetToken = ([uri]$meta.workbook_url).Segments[-1].Trim('/')
@@ -36,9 +28,8 @@ if ($null -eq $script:financeTransaction) {
     $script:financeTransaction = New-FinanceTransaction $stateRoot "同步美团库存 $($snapshotDate.ToString('yyyy-MM-dd'))" $null -AcquireLock -WorkbookTokens @{source=$spreadsheetToken} -LarkCli 'lark-cli'
     $script:financeTransactionOwner = $true
 }
-}
 function Close-InventorySyncTransaction([bool]$Succeeded, [string]$Reason = '') {
-    if ($PrepareNightOnly -or $script:financeTransactionClosed) { return }
+    if ($script:financeTransactionClosed) { return }
     if ($script:financeTransactionOwner) {
         if ($Succeeded) { Complete-FinanceTransaction $script:financeTransaction }
         else { $null = Invoke-FinanceTransactionRollback $script:financeTransaction @{source=$spreadsheetToken} 'lark-cli' $Reason }
@@ -52,7 +43,7 @@ $degraded = $false
 $exportError = $null
 $exportInfo = $null
 $catalogEvidence = $null
-$handoff = 'skipped'
+$receiptFailed = $false
 
 function Get-CatalogDownloadEvidence($Observation, [string]$Path, [datetime]$Day) {
     if ($null -eq $Observation -or $Observation.version -ne 1) { return $null }
@@ -229,8 +220,18 @@ if (-not $InventoryPath) {
                     $downloadSource = 'concurrent_export_reused'
                     break
                 }
-                Start-Sleep -Seconds 3
+                # A storefront export never creates the finance workbook. Reacquire
+                # the shared browser slot once it is free, rather than waiting for a missing file.
+                try { $lockAcquired = $exportMutex.WaitOne(3000) } catch [Threading.AbandonedMutexException] { $lockAcquired = $true }
+                if ($lockAcquired) {
+                    if ((Test-XlsxIntegrity $InventoryPath) -and (Get-Item -LiteralPath $InventoryPath).LastWriteTime -ge $waitStarted.AddSeconds(-10)) {
+                        $downloadSource = 'concurrent_export_reused'
+                    }
+                    break
+                }
             }
+        }
+        if (-not $lockAcquired -or $downloadSource -eq 'concurrent_export_reused') {
             if ($downloadSource -ne 'concurrent_export_reused') { throw '另一个库存导出任务占用超过3分钟，且没有产生可复用文件' }
         } elseif ($ShareNightExport -and (Test-Path -LiteralPath $readyPath -PathType Leaf)) {
             $catalogEvidence = Read-SharedInventory $readyPath $InventoryPath $batchDay
@@ -276,7 +277,7 @@ if (-not $InventoryPath) {
                 if ($ShareNightExport) {
                     try {
                         Save-SharedInventory $readyPath $catalogEvidence
-                    } catch { $handoff = 'failed' }
+                    } catch { $receiptFailed = $true }
                 }
             }
         }
@@ -286,23 +287,6 @@ if (-not $InventoryPath) {
     }
 }
 if (-not (Test-XlsxIntegrity $InventoryPath)) { throw "库存文件不存在或不是完整XLSX：$InventoryPath" }
-
-# The worker runs outside the ledger transaction and never writes its status to finance.
-if ($ShareNightExport -and $WorkerStarted) {
-    $handoff = 'started'
-} elseif ($ShareNightExport -and $downloadSource -eq 'new_export' -and $handoff -ne 'failed') {
-    try {
-        $worker = Join-Path $projectRoot 'storefront\v2\shared_night.mjs'
-        if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) { throw '缺少商城接收入口' }
-        $null = Start-Process -FilePath (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source -WorkingDirectory $projectRoot -WindowStyle Hidden -ArgumentList @('storefront/v2/shared_night.mjs', $batchDay)
-        $handoff = 'started'
-    } catch { $handoff = 'failed' }
-}
-if ($PrepareNightOnly) {
-    if ($downloadSource -ne 'new_export' -or $handoff -ne 'started') { throw '新导出尚未交接' }
-    [pscustomobject]@{storefront_handoff=$handoff; snapshot_date=$batchDay} | ConvertTo-Json -Compress
-    return
-}
 
 $thresholdResult = Invoke-LarkJson { lark-cli sheets +cells-get --as user --spreadsheet-token $spreadsheetToken --sheet-name '库存快照' --range B2:J2000 --include value --max-chars 500000 --format json } '读取库存补货阈值失败'
 $thresholds = @{}
@@ -388,7 +372,7 @@ $finalResult = [pscustomobject]@{
     snapshot_date = $snapshotDate.ToString('yyyy-MM-dd')
     source = $downloadSource
     catalog_evidence = $catalogEvidence
-    storefront_handoff = $handoff
+    inventory_receipt_failed = $receiptFailed
     degraded = $degraded
     export_attempts = if ($exportInfo) { $exportInfo.totalAttempts } else { $null }
     export_recovered = if ($exportInfo) { [bool]$exportInfo.recovered } else { $false }

@@ -81,7 +81,7 @@ $spreadsheetToken = ([uri]$meta.workbook_url).Segments[-1].Trim('/')
 . (Join-Path $PSScriptRoot 'finance_transaction.ps1')
 . (Join-Path $PSScriptRoot 'sku_master_schema.ps1')
 . (Join-Path $PSScriptRoot 'runtime_paths.ps1')
-$webAccessCheck = Get-PetstarWebAccessCheck
+$webAccessCheck = if (-not $SkipSync) { Get-PetstarWebAccessCheck }
 $skuSchema = $null
 $dateText = $Date.ToString('yyyy-MM-dd')
 $runStartedAt = [datetime]::Now
@@ -419,6 +419,7 @@ function Get-SafeRuntimeContext {
 }
 
 function Save-RunState($Value) {
+    if ($Value.sync_skipped -and $ForceResend) { return }
     if (-not (Test-Path -LiteralPath $stateRoot)) { $null = New-Item -ItemType Directory -Path $stateRoot }
     $json = $Value | ConvertTo-Json -Depth 16
     $stateFileName = if ($Value.sync_skipped -eq $true) { 'last_health_check.json' } else { 'last_run.json' }
@@ -435,6 +436,7 @@ function Save-RunState($Value) {
     }
     $historyLine = ($Value | ConvertTo-Json -Depth 16 -Compress) + [Environment]::NewLine
     [System.IO.File]::AppendAllText($historyPath, $historyLine, [System.Text.UTF8Encoding]::new($false))
+    if ($Value.sync_skipped) { return }
     if (Test-PetstarNightCompleted ([pscustomobject]$Value) ([string]$Value.date)) {
         $completedPath = Join-Path $stateRoot 'last_completed_night.json'
         [System.IO.File]::WriteAllText("$completedPath.tmp", $json, [System.Text.UTF8Encoding]::new($false))
@@ -905,6 +907,10 @@ function Get-CurrentUserOpenId {
 }
 
 function Test-SyncPreflight {
+    if ($summaryOnlyNoSync) {
+        # The actual schema and ledger reads below verify Feishu connectivity.
+        return [pscustomobject]@{mode='summary_only'}
+    }
     foreach ($requiredCommand in @('node','curl.exe')) {
         if (-not (Get-Command $requiredCommand -ErrorAction SilentlyContinue)) { throw "同步依赖缺失：$requiredCommand" }
     }
@@ -1597,25 +1603,13 @@ $syncWarnings = [Collections.Generic.List[string]]::new()
 $deliveryConflicts = [Collections.Generic.List[object]]::new()
 $operationalDegraded = $false
 $nightRecoveryRequired = $false
-$sharedPreparation = 'skipped'
+$summaryOnlyNoSync = [bool]$SkipSync -and -not [bool]$FullRebuild
 try {
-    # Prepare once outside the ledger transaction. Neither a Feishu outage nor
-    # an order failure should prevent a validated workbook reaching the shop.
+    # Keep only the finance per-day export claim.
     $inventoryArgs = @{ SnapshotDate = $Date }
     if ($Mode -eq 'night' -and -not $SkipSync -and -not $SkipInventory -and -not $DryRun -and
         $Date.Date -eq [datetime]::Today.AddDays(-1)) {
         $inventoryArgs.ShareNightExport = $true
-        $sharedPreparation = 'incomplete'
-        try {
-            $prepared = Invoke-JsonPowerShellScript $inventoryScript @{ SnapshotDate = $Date; PrepareNightOnly = $true }
-            if ($prepared.storefront_handoff -eq 'started') {
-                $inventoryArgs.WorkerStarted = $true
-                $sharedPreparation = 'started'
-            }
-        } catch {
-            # The normal inventory stage handles recovery using the same claim.
-            $global:LASTEXITCODE = 0
-        }
     }
     $stage = Invoke-WithRetry 'preflight' { Test-SyncPreflight } 5
     $preflightResult = $stage.value
@@ -1628,7 +1622,7 @@ try {
     $skuSchema = $stage.value
     try {
         $promotionCapture = Get-PromotionCaptureState
-        if ($null -ne $promotionCapture) { Resolve-FailureNotification 'promotion-capture' }
+        if (-not $SkipSync -and $null -ne $promotionCapture) { Resolve-FailureNotification 'promotion-capture' }
     } catch {
         if ($Mode -ne 'night') { throw }
         # Promotion amounts have their own dated follow-up. Do not rerun a
@@ -1703,9 +1697,6 @@ try {
             try {
                 $stage = Invoke-WithRetry 'inventory_sync' { Invoke-JsonPowerShellScript $inventoryScript $inventoryArgs } 2
                 $inventoryResult = $stage.value
-                if ($inventoryResult.storefront_handoff -eq 'failed') {
-                    $syncWarnings.Add('商城接收库存表失败，请检查独立交接记录；经营日结继续。')
-                }
                 if ([int]$inventoryResult.new_kw_count -gt 0) {
                     $syncWarnings.Add("发现 $([int]$inventoryResult.new_kw_count) 个新KW，已加入SKU成本主表并标记为缺少成本，请补充单位成本。")
                 }
@@ -1720,7 +1711,7 @@ try {
                 throw
             }
         }
-    } else {
+    } elseif ($FullRebuild) {
         Start-SyncFinanceTransaction
     }
 
@@ -1761,13 +1752,17 @@ try {
         }
     }
 
-    if ($Mode -eq 'night') {
-        $null = Invoke-WithRetry 'intervention_reconciliation' { Assert-TargetDateInterventionCoverage } 1
+    if ($summaryOnlyNoSync) {
+        $giftReconcileResult = @{ skipped=$true; updated_cells=0; matched_orders=@(); cancelled_orders=@(); overdue_orders=@(); ambiguous_orders=@() }
+    } else {
+        if ($Mode -eq 'night') {
+            $null = Invoke-WithRetry 'intervention_reconciliation' { Assert-TargetDateInterventionCoverage } 1
+        }
+        $stage = Invoke-WithRetry 'pending_gift_reconciliation' {
+            Invoke-JsonPowerShellScript $giftReconcileScript @{ ProjectRoot=$projectRoot; GraceHours=24; DryRun=[bool]$DryRun }
+        } 3
+        $giftReconcileResult = $stage.value
     }
-    $stage = Invoke-WithRetry 'pending_gift_reconciliation' {
-        Invoke-JsonPowerShellScript $giftReconcileScript @{ ProjectRoot=$projectRoot; GraceHours=24; DryRun=[bool]$DryRun }
-    } 3
-    $giftReconcileResult = $stage.value
     foreach ($orderNo in @($giftReconcileResult.cancelled_orders)) {
         $syncWarnings.Add("赠品对应订单已取消：$orderNo；赠品成本未计入，请确认礼物是否实际送出。")
     }
@@ -1779,7 +1774,6 @@ try {
     }
     $useNoChangeFastPath = Test-UseNoChangeFastPath $Mode $orderResult $giftReconcileResult ([bool]$SkipSync) ([bool]$SkipOrders) ([bool]$FullRebuild)
     $useIncrementalChangePath = Test-UseIncrementalChangePath $Mode $orderResult $giftReconcileResult ([bool]$SkipSync) ([bool]$SkipOrders) ([bool]$FullRebuild)
-    $summaryOnlyNoSync = [bool]$SkipSync -and -not [bool]$FullRebuild
     $targetedOrderNumbers = @(Get-TargetedOrderNumbers $orderResult $giftReconcileResult)
     $targetedMonthKeys = @(Get-TargetedMonthKeys $orderResult $targetedOrderNumbers ($Mode -eq 'night'))
     if ($targetedMonthKeys.Count -eq 0) { $targetedMonthKeys = @($Date.ToString('yyyy-MM')) }
@@ -1902,6 +1896,9 @@ try {
         if ($null -ne $change -and $change.order_no -and $change.date -and [string]$change.date -lt $dateText) {
             $syncWarnings.Add("配送费已补录：$($change.date)订单 $($change.order_no)｜配送费 ¥$('{0:N2}' -f [double]$change.amount)，已更新原月份收入与利润，原日结暂估值应以更新后的账表为准。")
         }
+    }
+    if ($summaryOnlyNoSync -and $ForceResend) {
+        $syncWarnings.Add('本次重发读取现有账表，未重新同步平台订单或库存。')
     }
     $snapshot | Add-Member -NotePropertyName sync_warnings -NotePropertyValue @($syncWarnings)
     $snapshot | Add-Member -NotePropertyName sync_degraded -NotePropertyValue ([bool]$operationalDegraded)
@@ -2027,7 +2024,6 @@ try {
         delivery_fee_alert = $deliveryAlertResult
         delivery_fee_alert_receipt_error = $deliveryReceiptsError
         inventory_sync = $inventoryResult
-        shared_preparation = $sharedPreparation
         pending_gift_reconciliation = $giftReconcileResult
         pending_gift_alert = $giftAlertResult
         refund_observation_alert = $refundAlertResult
@@ -2045,7 +2041,7 @@ try {
         restore_inventory_count = @($snapshot.restore_inventory).Count
         pending_delivery_count = @($snapshot.pending_delivery).Count
         pending_cost_count = @($snapshot.pending_cost).Count
-        formula_verification = if ($useNoChangeFastPath) { 'skipped_no_change' } else { 'success' }
+        formula_verification = if ($summaryOnlyNoSync) { 'skipped_summary' } elseif ($useNoChangeFastPath) { 'skipped_no_change' } else { 'success' }
         message_format = $sendResult.format
         card_error = $sendResult.card_error
         warnings = @($syncWarnings)
@@ -2085,13 +2081,18 @@ try {
     try {
         $failureCategory = Get-FailureNotificationCategory $failureReason
         $failureKey = "petstar-failed-$($Date.ToString('yyyyMMdd'))-$Mode-$failureCategory"
+        if ($summaryOnlyNoSync -and $ForceResend) {
+            $failureKey = "petstar-resend-failed-$([datetime]::Now.ToString('yyyyMMddHHmmss'))"
+            $failureMessage = "经营日结重发失败（$dateText），未重新同步或修改账表。原因：$failureReason"
+            $failureCard = $null
+        }
         $failureReceiptPath = Get-FailureNotificationReceiptPath $failureCategory
         if (-not $ForceResend -and (Test-FailureNotificationReceipt $failureReceiptPath $failureCategory)) {
             $failureNotificationSuppressed = $true
         } else {
             $failureSend = Send-FeishuMessage $failureMessage $failureCard $failureKey
             $failureSent = [bool]$failureSend.sent
-            if ($failureSent -and -not $DryRun) {
+            if ($failureSent -and -not $DryRun -and -not $summaryOnlyNoSync) {
                 Save-FailureNotificationReceipt $failureReceiptPath $failureCategory $failureKey
             }
         }
@@ -2107,7 +2108,6 @@ try {
         sent = $failureSent
         notification_suppressed = $failureNotificationSuppressed
         data_committed = $postCommitFailure
-        shared_preparation = $sharedPreparation
         error = $failureReason
         runtime_context = Get-SafeRuntimeContext
         stages = $stageTelemetry

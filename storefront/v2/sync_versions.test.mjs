@@ -159,11 +159,20 @@ test("隔离试选只接受完整同店来源，换图待重试、回读失败�
   await writeFile(join(base, "agent/state/last_healthy_night.json"), JSON.stringify({
     date: day2, inventory_sync: { catalog_evidence: evidence }
   }));
-  const audit = (specs = 1) => auditNight(day2, () => ({ businessDay: day2, specs,
-    download: { recorded: true, submissionMatched: true, scopeConfirmed: true } }), base);
+  const audit = (specs = 1, verify) => auditNight(day2, () => ({ businessDay: day2, specs,
+    download: { recorded: true, submissionMatched: true, scopeConfirmed: true } }), base, verify);
   assert.equal((await audit(2)).stage, "conflict");
   const checked = await audit();
   assert.equal(checked.stage, "checked");
+  assert.equal(checked.images, undefined);
+  const unavailable = await audit(1, async () => { throw Error("private"); });
+  assert.equal(unavailable.stage, "images");
+  assert.doesNotMatch(describeAudit(unavailable), /private|核对通过/);
+  const detailed = await audit(1, async (data, date, cards, visible) => {
+    assert.deepEqual([data.snapshot.date, date, cards, visible], [day2, day2, 1, 1]);
+    return { pages: 1, visible, references: 2, files: 1, bytes: 42 };
+  });
+  assert.match(describeAudit(detailed), /去重后 1 个文件/);
   assert.match(describeAudit(checked), /一致。\n同批核对通过/);
   assert.doesNotMatch(JSON.stringify(checked), /[a-f0-9]{64}|task_time|inventory_sync/);
   const review = describeAudit({ ...checked, stage: "review", scope: false,
@@ -178,6 +187,11 @@ test("隔离试选只接受完整同店来源，换图待重试、回读失败�
   assert.equal(saved.catalog.date, day1);
   assert.equal(await trialSwitch(day2, saved, { ...opts, project: async () => { throw Error(); } }), saved);
   const folder = join(output, "shared_night_" + day2 + "_" + sha256);
+  const changed = await audit(1, async () => {
+    await writeFile(join(folder, "result.json"), JSON.stringify({ ...result, status: "review" }));
+  });
+  assert.equal(changed.stage, "changed");
+  await writeFile(join(folder, "result.json"), JSON.stringify(result));
   const rows = [{ code: "2089", name: "猫条", spec: "盒", reason: "未核实单件原价" }];
   const unpriced = { ...result, status: "review", unpriced: 1, priceKey: hash("one") };
   await writeFile(join(folder, "result.json"), JSON.stringify(unpriced));

@@ -163,6 +163,33 @@ class SyncCatalogTest(TestCase):
                 self.assertEqual(len(shared_result["preview"]["sourceRows"]), len(test_input[1][2]))
                 evidence["page_products"] = 7
                 self.assertRaises(ValueError, trial_sync.trial, day, "a"*64)
+            # Explicit owner message: no previous ledger, no all_products marker.
+            task = sha256("\0".join(("catalog-task-v1", "34264452", "123")).encode()).hexdigest()
+            receipt = dict(version=1, task_fingerprint=task, submission_fingerprint=task,
+                           same_store=True, single_new=True, scope="unknown", task_time="2026.12.13 14:22:05")
+            row = dict(id="123", time="14:22:05", href="fixture")
+            request = dict(catalogEvidence=receipt, downloadUrl="fixture")
+            def fresh(*args, **kwargs):
+                items, count, pages = collect(*args, **kwargs)
+                items["500000"][1].update(stock=3, discount=12)
+                return items, count, pages
+            with patch.object(history, "read_bytes", side_effect=AssertionError("no ledger")), \
+                    patch.object(trial_sync, "history_rows", return_value=[row]), \
+                    patch.object(trial_sync, "remote_bytes", return_value=payload()) as fetch, \
+                    patch.object(trial_sync, "reference_batch", return_value=(None, self.old)), \
+                    patch.object(trial_sync, "seed", return_value=({}, {})), \
+                    patch.object(trial_sync, "sync_photos", return_value=({}, {"retry": 0})):
+                blocked = trial_sync.trial(day, owner=request)
+                self.assertFalse(blocked["report"]["coverageVerified"])
+                self.assertNotIn("preview", blocked)
+                with patch.object(trial_sync, "collect", fresh):
+                    full = trial_sync.trial(day, owner=request)
+                    self.assertTrue(full["report"]["coverageVerified"])
+                    self.assertFalse(full["report"]["scopeConfirmed"])
+                    self.assertEqual(len(full["preview"]["sourceRows"]), 6)
+                request["downloadUrl"] = "wrong"
+                self.assertRaises(ValueError, trial_sync.trial, day, owner=request)
+                self.assertEqual(fetch.call_count, 2)
             changed = True
             result = trial_sync.trial(day)
             self.assertNotIn("preview", result)

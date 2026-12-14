@@ -16,15 +16,9 @@ try {
     $f=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-JsonPowerShellScript'},$true)
     Invoke-Expression $f.Extent.Text
     $workRoot=$root
-    # Run only the new guard and helper definitions. Never invoke a real export or ledger.
-    $guard=$ast.Find({param($n)$n -is [Management.Automation.Language.IfStatementAst] -and $n.Extent.Text -match 'PrepareNightOnly = \$true'},$true)
-    if(!$guard -or $guard.Extent.EndOffset -gt $ast.Extent.Text.IndexOf("Invoke-WithRetry 'preflight'")){throw 'Shared preparation is not before ledger preflight'}
+    $guard=$ast.Find({param($n)$n -is [Management.Automation.Language.IfStatementAst] -and $n.Extent.Text -match 'inventoryArgs.ShareNightExport = \$true'},$true)
+    if(!$guard -or $ast.Extent.Text -match 'PrepareNightOnly|WorkerStarted|storefront_handoff'){throw 'Unexpected shop coupling'}
     & {
-        function Invoke-JsonPowerShellScript($Path,$Arguments) {
-            if(!$Arguments.PrepareNightOnly){throw 'Unexpected call'}
-            if($simulateFailure){throw 'offline'}
-            return @{storefront_handoff='started'}
-        }
         foreach($scenario in 'night','offline','dry','skip','inventory','midday','history') {
             $Date=[datetime]::Today.AddDays(-1)
             if($scenario -eq 'history'){$Date=$Date.AddDays(-1)}
@@ -35,12 +29,26 @@ try {
             $DryRun=$scenario -eq 'dry'
             $inventoryArgs=@{}
             Invoke-Expression $guard.Extent.Text
-            if([bool]$inventoryArgs.ShareNightExport -ne ($scenario -in 'night','offline') -or
-               [bool]$inventoryArgs.WorkerStarted -ne ($scenario -eq 'night')){throw "Unexpected preparation: $scenario"}
+            if([bool]$inventoryArgs.ShareNightExport -ne ($scenario -in 'night','offline')){throw "Unexpected preparation: $scenario"}
         }
     }
     $cases+=7
     $invAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'work\sync_meituan_inventory.ps1'),[ref]$null,[ref]$null)
+    if($invAst.Extent.Text -match 'shared_night|owner_sync|Start-Process'){throw 'Inventory started a shop worker'}
+    $resend=$ast.Find({param($n)$n -is [Management.Automation.Language.IfStatementAst] -and $n.Extent.Text.StartsWith('if ($summaryOnlyNoSync)') -and $n.Extent.Text.Contains('pending_gift_reconciliation')},$true)
+    & {
+        $summaryOnlyNoSync=$true
+        Invoke-Expression ($ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-SyncPreflight'},$true)).Extent.Text
+        if ((Test-SyncPreflight).mode -ne 'summary_only') { throw 'Resend required platform dependencies' }
+        function Invoke-WithRetry { throw 'Resend must not reconcile' }
+        Invoke-Expression $resend.Extent.Text
+        if(!$giftReconcileResult.skipped){throw 'No read-only result'}
+        Invoke-Expression ($ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Save-RunState'},$true)).Extent.Text
+        $ForceResend=$true
+        $stateRoot=$null
+        Save-RunState @{sync_skipped=$true}
+    }
+    $cases+=3
     foreach($name in 'Save-SharedInventory','Read-SharedInventory','Get-CatalogDownloadEvidence'){
         $helper=$invAst.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
         Invoke-Expression $helper.Extent.Text
