@@ -1,10 +1,12 @@
-const { cart, shoppingList } = require("../basket");
+const contact = require("../contact");
+const { cart, summarize, shoppingList } = require("../basket");
 const { photo } = require("../source");
 Page({
-  data: { lines: [], units: 0 },
+  ...contact.methods,
+  data: { lines: [], units: 0, owner: contact.owner, hasContact: contact.available, contactOpen: false },
   onShow() {
     const app = getApp();
-    app.badge();
+    app.syncPage(this, "pages/cart");
     app.refreshCart = () => { if (!this.changing) return this.reload(); };
     return this.reload();
   },
@@ -16,7 +18,7 @@ Page({
     const run = this.run = (this.run || 0) + 1;
     const current = () => this.run === run && source === app.source;
     const ids = Object.keys(lines), details = new Map();
-    this.setData({ ...cart(lines, () => false, snapshots), local: source.local, checking: true });
+    this.setData({ ...cart(lines, () => false, snapshots, app.unchecked), local: source.local, checking: true });
     while (ids.length) {
       await Promise.all(ids.splice(0, 4).map(async id => {
         try { details.set(id, await source.detail(id)); }
@@ -24,7 +26,7 @@ Page({
       }));
       if (!current()) return;
     }
-    const result = cart(lines, id => details.get(id), snapshots);
+    const result = cart(lines, id => details.get(id), snapshots, app.unchecked);
     for (const row of result.lines) {
       const p = details.get(row.id);
       if (p) {
@@ -57,6 +59,13 @@ Page({
     try { await getApp().change(id, Number(by), line?.minimum); }
     finally { this.changing = false; }
     if (getApp().refreshCart) return this.reload();
+  },
+  toggle(e) {
+    if (this.data.checking) return;
+    const app = getApp(), id = e.currentTarget.dataset.id;
+    if (id) app.select([id], app.unchecked.has(id));
+    else app.select(Object.keys(app.lines), !this.data.allSelected);
+    this.setData(summarize(this.data.lines, app.unchecked));
   },
   copy() {
     const data = shoppingList(this.data);

@@ -5,7 +5,7 @@ Page({
   async onShow() {
     const app = getApp(), route = app.route;
     app.route = null;
-    app.syncPage(this);
+    app.syncPage(this, "pages/catalog");
     if (!route && this.data.items.length) return;
     clearTimeout(this.timer);
     this.close();
@@ -54,6 +54,7 @@ Page({
   async open(e) {
     const id = e.currentTarget.dataset.id;
     const request = this.pending = { id };
+    getApp().overlay(true);
     this.setData({ detail: null, opening: true });
     try {
       const p = await getApp().source.detail(id);
@@ -71,14 +72,22 @@ Page({
     } catch {
       if (this.pending === request) wx.showToast({ title: "详情未加载，请重试", icon: "none" });
     } finally {
-      if (this.pending === request) this.setData({ opening: false });
+      if (this.pending === request) {
+        this.setData({ opening: false });
+        if (!this.data.detail) getApp().overlay(false);
+      }
     }
   },
   zoom(e) {
     const urls = this.data.detail.images;
     wx.previewImage({ urls, current: e.currentTarget.dataset.url });
   },
-  close() { this.pending = null; this.setData({ detail: null, opening: false }); },
+  stopScroll() {},
+  close() {
+    this.pending = null;
+    getApp().overlay(false);
+    this.setData({ detail: null, opening: false });
+  },
   onHide() {
     clearTimeout(this.timer);
     if (this.data.loading) {
@@ -92,7 +101,7 @@ Page({
     const { id, by = 1 } = e.currentTarget.dataset;
     const app = getApp();
     await app.change(id, Number(by));
-    app.syncPage(this);
+    this.setData({ quantities: { ...app.lines } });
   },
   wish() {
     getApp().wanted = this.data.q;

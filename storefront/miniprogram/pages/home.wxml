@@ -7,7 +7,17 @@
 </view>
 <view class="bar home-search"><input class="search" placeholder="搜你想要的" confirm-type="search" bindconfirm="search"/></view>
 <view class="body landing">
-  <view class="store-status"><view bindtap="address">常平镇环常南路322号 · 4栋114室　复制</view><text wx:if="{{canReconnect}}" bindtap="reconnect">模拟商品 · 重连内测 ↻</text><text wx:else>{{local ? (error ? '未连接' : day ? '本机预览 '+day : '连接商品库') : '模拟商品'}}</text></view>
+  <view class="store-status">
+    <view class="location" bindtap="navigate" aria-role="button" aria-label="导航到宠速星宠物用品店">
+      <view><text class="arrival">到店</text>{{addressText}}<text class="pointer"> ›</text></view>
+    </view>
+    <block wx:if="{{hasContact}}">
+      <view class="quick phone-icon" bindtap="dial" aria-role="button" aria-label="拨打店主电话"></view>
+      <view class="quick wx-icon" bindtap="copyWechat" aria-role="button" aria-label="复制店主微信号"></view>
+    </block>
+  </view>
+  <view class="preview-status" wx:if="{{canReconnect}}" bindtap="reconnect">模拟商品 · 重连内测 ↻</view>
+  <view class="preview-status" wx:else>{{local ? (error ? '未连接' : day ? '本机预览 '+day : '连接商品库') : '模拟商品'}}</view>
   <view class="connection" wx:if="{{error}}">
     <view>{{error}}</view>
     <view class="actions">

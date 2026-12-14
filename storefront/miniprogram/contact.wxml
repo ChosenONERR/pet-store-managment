@@ -1,0 +1,17 @@
+<template name="contact">
+  <view class="mask" bindtap="closeContact" catchtouchmove="stopScroll"></view>
+  <view class="contact-card">
+    <view class="contact-title">联系店主</view>
+    <view class="dismiss" aria-role="button" aria-label="关闭" bindtap="closeContact">×</view>
+    <view class="owner-code" bindtap="previewCard" aria-role="button" aria-label="查看店主微信名片">
+      <image src="{{owner.card}}" mode="widthFix" show-menu-by-longpress/>
+    </view>
+    <view class="contact-note">店主微信 · 点击查看完整名片</view>
+    <view class="owner-line" bindtap="copyWechat" aria-role="button">
+      <text>微信号　{{owner.wechat}}</text><text class="owner-action">复制</text>
+    </view>
+    <view class="owner-line" bindtap="dial" aria-role="button">
+      <text>手机号　{{owner.phone}}</text><text class="owner-action call">拨打</text>
+    </view>
+  </view>
+</template>

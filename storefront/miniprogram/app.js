@@ -1,6 +1,9 @@
 const { selectSource, idPattern } = require("./source");
 const { show } = require("./basket");
 App({
+  docks: new Set(),
+  activeTab: "pages/home",
+  sheetOpen: false,
   route: null,
   lines: {},
   onLaunch(options) {
@@ -16,6 +19,7 @@ App({
     this.key = this.source.local ? "petstar:local:cart:v1" : "petstar:trial:cart:v1";
     this.lines = {};
     this.snapshots = {};
+    this.unchecked = new Set();
     this.busy = new Set();
     try {
       const rows = wx.getStorageSync(this.key) || {};
@@ -23,6 +27,8 @@ App({
         const n = rows[id];
         if (idPattern.test(id) && Number.isSafeInteger(n) && n > 0 && n <= 9999) this.lines[id] = n;
       }
+      const omitted = wx.getStorageSync(this.key + ":unchecked");
+      if (Array.isArray(omitted)) this.unchecked = new Set(omitted.filter(id => this.lines[id]));
       const cache = wx.getStorageSync(this.key + ":display") || {};
       for (const id of Object.keys(this.lines)) {
         const item = cache[id];
@@ -33,16 +39,29 @@ App({
       }
     } catch { wx.showToast({ title: "购物车仅本次保留", icon: "none" }); }
   },
-  syncPage(page) {
+  syncPage(page, route) {
+    this.activeTab = route;
+    this.sheetOpen = !!(page.data.detail || page.data.opening || page.data.contactOpen);
     this.badge();
     page.setData({ quantities: { ...this.lines } });
   },
+  overlay(open) {
+    this.sheetOpen = open;
+    this.badge();
+  },
   badge() {
-    const pages = typeof getCurrentPages === "function" ? getCurrentPages() : [];
-    const current = pages[pages.length - 1];
-    const tab = current?.getTabBar?.();
     const n = Object.values(this.lines).reduce((a,b) => a + b, 0);
-    if (tab) tab.setData({ selected: current.route, badge: n > 99 ? "99+" : n ? String(n) : "" });
+    const state = { selected: this.activeTab, sheetOpen: this.sheetOpen,
+      badge: n > 99 ? "99+" : n ? String(n) : "" };
+    this.docks.forEach(dock => dock.setData(state));
+  },
+  select(ids, checked) {
+    for (const id of ids) {
+      if (checked) this.unchecked.delete(id);
+      else if (this.lines[id]) this.unchecked.add(id);
+    }
+    try { wx.setStorageSync(this.key + ":unchecked", [...this.unchecked]); }
+    catch { wx.showToast({ title: "勾选状态仅本次保留", icon: "none" }); }
   },
   remember(p, qty) {
     const { id, name, spec, code, minimum, stripsPerBox, originalPrice, discountPrice, icon } = p;
@@ -80,6 +99,7 @@ App({
         return wx.showToast({ title: "购物车已满", icon: "none" });
       this.remember(p, n);
     } else n = (this.lines[id] || 0) <= minimum ? 0 : this.lines[id] - 1;
+    if (!n && this.unchecked.has(id)) this.select([id], true);
     if (n > 0) this.lines[id] = n;
     else { delete this.lines[id]; delete this.snapshots[id]; }
     this.badge();

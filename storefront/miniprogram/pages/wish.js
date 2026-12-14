@@ -1,11 +1,13 @@
 const { normalizeWish } = require("../need_guard.js");
 
+const contact = require("../contact");
 Page({
-  data: { wish: "", hint: "", sending: false, connected: false,
+  ...contact.methods,
+  data: { owner: contact.owner, hasContact: contact.available, contactOpen: false, wish: "", hint: "", sending: false, connected: false,
     example: "例如：\n我想要大包的狗粮，鸡肉口味。\n店铺会搞活动吗？\n可以多进一些无香猫砂吗？" },
   onShow() {
     const app = getApp();
-    app.badge();
+    app.syncPage(this, "pages/wish");
     this.setData({ connected: !!app.source.submitWish, wish: this.data.wish || app.wanted || "" });
     app.wanted = "";
   },
@@ -14,7 +16,8 @@ Page({
     if (this.data.sending) return;
     const wish = normalizeWish(this.data.wish);
     if (!wish) {
-      this.setData({ hint: this.data.wish.trim() ? "请勿填写联系方式，留言限 200 字。" : "先写点想告诉店主的话吧。" });
+      this.setData({ hint: "" });
+      wx.showToast({ title: this.data.wish.trim() ? "请勿填写联系方式，留言限 200 字。" : "先写点想告诉店主的话吧。", icon: "none", duration: 1800 });
       return;
     }
     const { source } = getApp();

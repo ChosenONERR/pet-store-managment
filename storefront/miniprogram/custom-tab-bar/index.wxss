@@ -1,6 +1,6 @@
 .dock { position:fixed; bottom:0; left:0; right:0; background:#fffdf7; padding:10rpx 0 calc(10rpx + env(safe-area-inset-bottom)); display:flex; border-top:1rpx solid #f2e2c2; z-index:8 }
 .tab { flex:1; display:flex; flex-direction:column; align-items:center; color:#806e58; font-size:22rpx; line-height:32rpx }
 .stamp { position:relative; height:56rpx; width:92rpx; background-position:center; background-repeat:no-repeat; background-size:54rpx 54rpx }
-.active { color:#38200c; font-weight:700 }
-.active .stamp { background-color:#fff1b1; border-radius:30rpx }
-.count { position:absolute; top:-5rpx; left:57rpx; color:white; background:#e53523; border:3rpx solid #fffdf7; font-size:20rpx; font-weight:700; min-width:18rpx; text-align:center; padding:0 6rpx; border-radius:22rpx; line-height:30rpx }
+.active { color:#38200c; font-weight:800 }
+.active .stamp { background-color:#ffe692; border-radius:30rpx }
+.count { position:absolute; top:-5rpx; left:57rpx; color:white; background:#e53523; border:3rpx solid #fffdf7; font-size:22rpx; font-weight:700; min-width:18rpx; text-align:center; padding:0 6rpx; border-radius:22rpx; line-height:30rpx }

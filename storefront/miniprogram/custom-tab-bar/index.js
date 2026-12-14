@@ -11,8 +11,16 @@ function icon(i, selected) {
   return "background-image:url(data:image/svg+xml," + encodeURIComponent(svg) + ")";
 }
 Component({
+  lifetimes: {
+    attached() {
+      const app = getApp();
+      app.docks.add(this);
+      app.badge();
+    },
+    detached() { getApp().docks.delete(this); }
+  },
   data: {
-    selected: "", badge: "",
+    selected: "pages/home", sheetOpen: false, badge: "",
     tabs: ["home", "catalog", "cart", "wish"].map((name, i) => ({
       route: "pages/" + name, title: ["首页","全部商品","购物车","心愿单"][i],
       active: icon(i,true), normal: icon(i,false)

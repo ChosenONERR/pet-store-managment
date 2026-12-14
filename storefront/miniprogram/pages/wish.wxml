@@ -1,11 +1,11 @@
+<import src="../contact.wxml"/>
 <view class="body">
   <view class="heading">告诉我您的需求</view>
   <view class="sub">不用留姓名和联系方式。留言会保存在店铺内部表格，并私信通知店主。</view>
-  <textarea placeholder="{{example}}" maxlength="200" value="{{wish}}" bindinput="edit" disabled="{{sending}}"/>
+  <textarea style="{{contactOpen?'visibility:hidden':''}}" placeholder="{{example}}" maxlength="200" value="{{wish}}" bindinput="edit" disabled="{{sending}}"/>
   <view class="sub">{{wish.length}} / 200　{{connected?'':'只读预览，暂不能发送'}}</view>
   <button bindtap="save" loading="{{sending}}">{{sending?'正在提交':'提交心愿'}}</button>
   <view wx:if="{{hint}}" class="connection">{{hint}}</view>
-  <view class="heading">想收到回复？</view>
-  <view class="sub">找商品、问库存、约自取，都可以单独聊聊。</view>
-  <button open-type="contact">联系店主</button>
+  <view wx:if="{{hasContact}}" class="direct-contact" bindtap="openContact" aria-role="button">直接联系店主 ›</view>
 </view>
+<template wx:if="{{contactOpen}}" is="contact" data="{{owner: owner}}"/>

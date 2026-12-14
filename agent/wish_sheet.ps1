@@ -101,7 +101,8 @@ try {
             $status=Get-TodoCell $line.cells[0] 1
             if($line.cells[0][0].value -cne $body -or $line.cells[0][2].value -cne $entry.id -or $status -notin @('待发送','已发送')){throw '心愿内容冲突'}
             if($Sent -and $status -eq '待发送'){
-                Write-Values "C$pos" @('已发送') $true
+                # Transaction snapshots require a start and end even for one cell.
+                Write-Values ("C{0}:C{0}" -f $pos) @('已发送') $true
                 $status='已发送'
             }
         }

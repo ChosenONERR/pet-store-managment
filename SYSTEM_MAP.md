@@ -1,6 +1,22 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-15 小程序真机反馈第二轮（优先于下方 14 日说明）
+
+- 入口：storefront/miniprogram 的 app.js、custom-tab-bar/index.js、pages 四页和 app.wxss。页面显示时明确当前路由，底栏自行注册及注销，打开规格或联系弹窗时收起；角标随本机全部商品件数变化。pages/cart 和 basket.js 使用同来源购物车的 :unchecked 保存未选规格键；勾选即时重算，仅有效勾选项参与金额和主动复制的清单，核价待更新时不复制。无下单、支付、库存或经营写入。
+- 首页点到店地址仍用 wx.openLocation 和已确认坐标，电话、微信图标各自调拨号、复制微信号。购物车、心愿页共用 contact.js、contact.wxml，点开显示名片、复制或拨号，不用微信客服。空心愿为浮动提示，不提交。源码 owner.js 为空配置，无配置不展示联系方式。店主只授权本轮开发预览使用其对客资料，不进源码库、不发给飞书、不提交应用版本。
+- 仅本机执行 node storefront/v2/trial_phone_build.mjs --demo --check 检查模拟包；实际生成须由本次进程提供 PETSTAR_DEMO_CARD 原图路径、PETSTAR_DEMO_PHONE 和 PETSTAR_DEMO_WECHAT，去掉 --check 一次性新建 outputs/xingban_demo_contact_20261215/，不可盲目重跑。仅微信工具 preview，临时入口和副本在不同路径并均排除 Git，不打印、不自动清理。无商品网络请求、心愿写入、云端入口、发布或旧副本覆盖。测试见 storefront/v2/mini.test.mjs，真机验收状态见 design/mini_store_tasks.md。
+
 ## 2026-12-14 小程序购物与顾客心愿
+
+- 最新验收结果（覆盖下方早期未联调状态）：店主本人正式留言已落“顾客心愿”第 2 行并私信一次，原文、编号、时间和公式已回读，单格状态修正后同编号复验 200、私信仍为 1 条；不得重发或清除。微信开发者工具直连本机受域名校验拦截，改用小程序 source.js 与本机网络适配器完成真实飞书验收，未验证手机直达，临时本机服务已停。微信模拟器实际打开门店地图；纯模拟版通过 cli preview，预览材料仅留输出忽略区，不是上传版本、体验版或发布。待店主手机确认定位及样式。
+
+- 微信模拟器发现详情页加购键被自定义底栏遮挡。pages/catalog.js 在打开详情时通过 getTabBar 暂时收起 custom-tab-bar/index.wxml，关闭、切走或加载失败恢复；按请求对象忽略迟到的旧响应。mini.test.mjs 检查打开与中途关闭。
+
+- 本次手机仅模拟商品与导航。node storefront/v2/trial_phone_build.mjs --demo --check 做内存校验；不带 --check 一次性生成 outputs/xingban_demo_map_20261214/，不可盲目重跑。独立模拟购物车，只用 sample.js，剔除商品请求与心愿写入，保留 wx.openLocation 及复制地址；微信工具仅 preview，禁公开发布或打开腾讯云入口。
+
+- 首次真实验收发现：私信已到、单格回执快照因未使用起止地址而被拦截。wish_sheet.ps1 -Sent 改用 Cn:Cn。对已送达但未记状态的记录，必须按编号和原文查证店主私信后才可单独补记状态，不允许直接重发。补记针对单条、不可盲目重跑。
+
+- 本轮补充（优先于下方历史说明）：店主提供门店经纬度，按国内地图 GCJ-02 使用。storefront/miniprogram/pages/home.js 和 home.wxml 从首页地址行点击“导航”调用 wx.openLocation，只传固定门店信息，不读取顾客定位；保留复制完整地址，地图失败弹窗可选择复制。样式在 app.wxss，行为回归见 storefront/v2/mini.test.mjs。仅店主开发预览，非提审发布。店主明确要求用本人提供的正式需求做一次双送验收，禁止重发、清除正式记录或将飞书身份带入小程序。
 
 - 以下状态覆盖旧版“仅内存试填”的说明。经营驾驶舱是飞书电子表格，已为原工作簿新增第 15 个页签“顾客心愿”，表头、样式及公式已回读检查；不新建多维表格。存提交时间、留言、私信状态、心愿编号。未向店主发测试私信，未录入样例。页签当前容量 2000 条，满时停止写入，不覆盖或清理历史。
 - agent/wish_receiver.mjs 限店主在 Windows 本机显式运行 node agent/wish_receiver.mjs --live-local；不随经营日结启动，不得转发公网。微信开发工具用 local=1&wishes=1 进入 pages/wish，经 need_guard.js 和 source.js 提交到 127.0.0.1:11697 的 POST /api/wishes。仅这一路接受真实留言。先通过 pwsh 和 wish_sheet.ps1 -Append 写表确认；依赖 notify_storefront_owner.mjs 的 sendPrivate、已绑定的店主身份与飞书 CLI 私聊，收回执后 -Sent 更新该行。未确认保留待发送，原页面重试复用编号，不能当成送达；关闭页面后需人工核对待发送行，暂无后台重投。不记录留言到运行日志，不自动执行留言，无读取接口。agent/wish_receiver.test.mjs 只在临时回环端口模拟飞书。

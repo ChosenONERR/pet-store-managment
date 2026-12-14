@@ -34,8 +34,8 @@
   </view>
 </view>
 <block wx:if="{{detail || opening}}">
-  <view class="mask" bindtap="close"></view>
-  <view class="sheet">
+  <view class="mask" bindtap="close" catchtouchmove="stopScroll"></view>
+  <view class="sheet spec-sheet">
     <view class="exit" bindtap="close">关闭</view>
     <view wx:if="{{opening}}" class="sub">正在加载详情…</view>
     <block wx:else>
