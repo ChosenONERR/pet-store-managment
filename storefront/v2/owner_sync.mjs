@@ -1,4 +1,4 @@
-// Private owner command only. Never imports a ledger, publishes, or returns raw merchant data.
+// Private owner and daily jobs only. No ledger, publishing or raw merchant output.
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -49,7 +49,19 @@ async function point(dir, name, value) {
   await rename(pending, join(dir, name));
 }
 
-export async function synchronize(key, { dir = base, submit = download, read = compare,
+export async function dailySync({ dir = base, now = Date.now(), ...deps } = {}) {
+  const day = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  const key = hash("petstar:storefront:daily:v1:" + day);
+  const result = await synchronize(key, { ...deps, dir, expectedDay: day });
+  if (result.status !== "duplicate") return result;
+  // Never turn a missing receipt or an aborted process into a fresh submission.
+  const prior = JSON.parse(await readFile(join(dir, "owner_sync_" + key, "result.json")));
+  if (prior.day !== day || !["checked","review","failed"].includes(prior.status))
+    throw new Error("missing daily result");
+  return { ...prior, reused: true };
+}
+
+export async function synchronize(key, { dir = base, submit = download, read = compare, expectedDay,
   project = projectSyncPayload, verify = verifyCatalog } = {}) {
   if (!valid(key)) throw new Error("invalid request");
   const folder = join(dir, "owner_sync_" + key);
@@ -59,6 +71,7 @@ export async function synchronize(key, { dir = base, submit = download, read = c
   let reason = "本机图片缓存校验失败";
   let result;
   try {
+    if (expectedDay && day !== expectedDay) throw new Error("day changed");
     const prior = await priorImages(dir);
     await writeFile(join(folder, "request.json"), JSON.stringify({ key, day, at }), exclusive);
     reason = "未取得唯一导出回执";
@@ -98,16 +111,23 @@ export async function synchronize(key, { dir = base, submit = download, read = c
     // candidate on review or let a changed parent become trusted by repeated runs.
     if (!membershipIssues && !ambiguous) await point(dir, "owner_cache.json", pointer);
     if (status === "checked") await point(dir, "owner_checked.json", pointer);
-  } catch { result = { status: "failed", day, reason }; }
+  } catch (error) {
+    const stage = error.stderr?.match(/试算停止：\w+ \(\w+:\d+\)/u)?.[0];
+    result = { status: "failed", day, reason, stage };
+  }
   await writeFile(join(folder, "result.json"), JSON.stringify(result), exclusive);
   return result;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const key = process.argv[2];
-  if (!valid(key)) throw new Error("invalid key");
-  const claim = JSON.parse(await readFile(join(root, "agent/state/storefront_request_" + key + ".json")));
-  if (!valid(claim.owner) || !Number.isSafeInteger(claim.at) || claim.at > Date.now() || Date.now() - claim.at > 600000)
-    throw new Error("invalid claim");
-  process.stdout.write(JSON.stringify(await synchronize(key)));
+  if (key === "--daily" && process.argv.length === 3) {
+    process.stdout.write(JSON.stringify(await dailySync()));
+  } else {
+    if (!valid(key)) throw new Error("invalid key");
+    const claim = JSON.parse(await readFile(join(root, "agent/state/storefront_request_" + key + ".json")));
+    if (!valid(claim.owner) || !Number.isSafeInteger(claim.at) || claim.at > Date.now() || Date.now() - claim.at > 600000)
+      throw new Error("invalid claim");
+    process.stdout.write(JSON.stringify(await synchronize(key)));
+  }
 }

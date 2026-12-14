@@ -2958,7 +2958,7 @@ try {
             $previousErrorAction = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             # 无限长连接；只在真实断线时重连，消除每10分钟主动退出造成的接收空窗。
-            & $larkCli event consume im.message.receive_v1 --as bot --timeout 0 --quiet 2>> $consumerLog | ForEach-Object {
+            & $larkCli event consume im.message.receive_v1 --as bot --timeout 0 2>> $consumerLog | ForEach-Object {
                 $null = Process-EventWithLedger ([string]$_) $authorizedOpenId 'live'
             }
             $ErrorActionPreference = $previousErrorAction

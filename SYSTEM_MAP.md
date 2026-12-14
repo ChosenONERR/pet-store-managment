@@ -2,6 +2,11 @@
 
 本文件是新电脑、新 Codex 会话和维护人员接手本项目时的**统一入口**。它说明系统由什么组成、数据在哪里、每个脚本做什么，以及哪些脚本不能随意重跑。
 
+## 2026-12-14 独立定时任务（本节优先）
+
+- 店主已批准 Windows 任务 Petstar-Storefront-Sync，每天北京时间 02:30 在当前 Windows 交互用户会话执行 agent/storefront_sync.ps1，允许当天补跑。依赖本机 Node、Python、已登录的本店浏览器和 D 盘缓存；不依赖飞书登录、经营日结或财务状态。独占商城任务及美团导出锁，导出结束释放后者。storefront/v2/owner_sync.mjs --daily 用上海自然日独立去重，复用同一套私有目录、单次导出、列表交叉核对和图片回读。每个定时批次最多创建一次全部商品导出；失败不自动重提，不修改商品或账表、不发布。手动消息仍按原消息 ID 隔离。agent/state/storefront_daily_YYYY-MM-DD.json 仅存汇总，按日保留，不自动清理。禁止盲目重跑。任务退出 0 已通过、2 待复核、1 异常、3 忙。
+- 飞书 agent/lark_event_bridge.ps1 恢复事件就绪标志以验收连接；agent/ensure_lark_event_bridge.ps1 排除 StorefrontJob，防止商城子进程被当成长驻监听。未改变授权、事件类型或日结排程。
+
 ## 2026-12-14 经营日结与商城分开（本节优先于旧的夜间共用流程）
 
 - agent/run_sync_and_notify.ps1、work/sync_meituan_inventory.ps1：正常经营同步仍按原计划核账，昨日库存只保留财务自己的按日独占导出与恢复记录，不再启动商城进程。飞书 SendDailySummary 经 petstar_cli.py 用指定日期、night、SkipSync、ForceResend 只读重发；不调美团、不启动账表事务、不处理赠品、不覆盖夜间健康状态。后台繁忙不能答复已发送。

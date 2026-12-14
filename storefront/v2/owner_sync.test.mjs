@@ -3,7 +3,24 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { synchronize } from "./owner_sync.mjs";
+import { dailySync, synchronize } from "./owner_sync.mjs";
+
+test("daily replay reads the first result; owner messages use a separate slot", async () => {
+  const { deps, state, run } = await fixture();
+  assert.equal((await dailySync(deps)).status, "checked");
+  assert.equal((await dailySync(deps)).reused, true);
+  assert.equal(state.calls, 1);
+  assert.equal((await run("a")).status, "checked");
+  assert.equal(state.calls, 2);
+});
+
+test("failed scheduled export cannot be automatically resubmitted", async () => {
+  const { deps, state } = await fixture();
+  deps.submit = async () => { state.calls++; throw new Error("lost"); };
+  assert.equal((await dailySync(deps)).status, "failed");
+  assert.equal((await dailySync(deps)).status, "failed");
+  assert.equal(state.calls, 1);
+});
 
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "petstar-v2-trial-"));
