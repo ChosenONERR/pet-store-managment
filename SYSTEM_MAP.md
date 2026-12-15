@@ -1,5 +1,14 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-15 星伴商城 · 腾讯云私有联调（覆盖早期只读演练约定）
+
+- 状态：前端验收基线 main 2570630 已推送。跳过多人体验版。服务器已有独立运行文件和两个商品版本，临时验收服务已停；未设置自启动，未开公网，未改原站、DNS、防火墙、原 02:30 任务或经营日结。完整交接见 design/mini_store_tasks.md。备案前不对外接入，店主明确本次仅隔离验心愿，无真实写表、私信或旧留言重放。
+- 本机入口：storefront/v2/store_bridge.mjs。仅在确认启用后，Windows 项目根运行 node storefront/v2/store_bridge.mjs --once <本机已有 SSH 身份文件路径> 单次，或 --watch 每轮结束后间隔 60 秒。两者均可实际上传、投递心愿及发送提醒，禁止当成只读探针。需 Node、OpenSSH 已核对的主机、本机 pwsh 和已授权飞书 CLI。只消费 outputs/customer_storefront_preview/owner_checked.json 指向的通过批次，核验 owner_sync_* 申请、结果、候选摘要及 agent/state 定时回执或店主指令；不重新导出。data.mjs 投影对客字段，sync_transfer.mjs 只传清单和缺图；商品数据时间为同步启动时刻（北京时间），不是实时库存。
+- 腾讯云独立根 /home/ubuntu/petstar-store-v1/：Node v2/cloud_service.mjs --serve 限 127.0.0.1:11698；cloud_store、cloud_catalog、shop_index 在 data/ 核验图片和版本，新批次完整才切换，失败保留可用版本；/health 读版本、时间、卡数并抽查商品及主图，商品列表/详情与版本化图片供后续接入。--receive、--poll、--ack 仅由本机经 SSH 驱动；poll 含待送原文，不得打印或记录。禁止把私钥、飞书配置、原始经营数据放到云端。
+- 心愿：cloud_wishes.mjs 配合 miniprogram/need_guard.js，POST /api/wishes 按编号写 wishes/，202 仅代表排队。电脑取回后经 agent/wish_receiver.mjs、wish_sheet.ps1 写经营驾驶舱「顾客心愿」，保留提交时刻，校验公式及回读；经 notify_storefront_owner.mjs 核对固定店主和私信回执。两路确认后才回执，云端仅留编号、摘要、时间和完成状态。agent/state/store_bridge_dm_* 仅记指纹与确认状态；不确定是否已发时先人工核对，不盲发。不可执行顾客文本，不改财务数据。
+- 监控：store_bridge_status.json 保存脱敏检查及去重状态。已失败或待复核立即报，未生成当日回执从北京时间 04:00 起报；超 30 小时、连接、传输、版本或投递异常向店主私聊，恢复通知。提醒未确认记录失败并报错退出，需人工核对。电脑或同步器离线时无法实时提醒或转交；恢复运行后继续读取队列。
+- 手机：storefront/v2/store_source.mjs、trial_phone_build.mjs --store --check 仅用占位 HTTPS 域名内存检查；miniprogram/source.js 及 pages/home、catalog、cart、wish 处理更新时间、版本一致性、排队提示。默认预览不自动接入。隔离测试 node --test storefront/v2/store_bridge.test.mjs；不得直接将私有端口暴露公网。备案后另确认域名、HTTPS 网关和访问保护、微信合法域名、对客联系方式授权、运行方式和真机验收，发布另行确认。
+
 ## 2026-12-15 小程序真机反馈第二轮（优先于下方 14 日说明）
 
 - 入口：storefront/miniprogram 的 app.js、custom-tab-bar/index.js、pages 四页和 app.wxss。页面显示时明确当前路由，底栏自行注册及注销，打开规格或联系弹窗时收起；角标随本机全部商品件数变化。pages/cart 和 basket.js 使用同来源购物车的 :unchecked 保存未选规格键；勾选即时重算，仅有效勾选项参与金额和主动复制的清单，核价待更新时不复制。无下单、支付、库存或经营写入。

@@ -33,6 +33,11 @@ Page({
     this.setData({ sending: true, hint: "" });
     try {
       const result = await source.submitWish(this.request);
+      if (result?.id === this.request.id && result.queued === true && !result.saved && !result.notified) {
+        this.request = null;
+        this.setData({ wish:"", hint:"心愿已收到，正在转交店主，无需重复提交。" });
+        return;
+      }
       if (result?.id !== this.request.id || !result.saved) throw Error();
       if (!result.notified) {
         this.setData({ hint: "留言已记录，店主提醒尚未确认。再次提交可重试提醒。" });

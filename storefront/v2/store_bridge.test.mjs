@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { mkdtemp, mkdir, readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { sha } from "./cloud_catalog.mjs";
+import { openPrivateStore } from "./cloud_store.mjs";
+import { inbox } from "./cloud_wishes.mjs";
+import { service } from "./cloud_service.mjs";
+import { tick, deliverOnce, notice } from "./store_bridge.mjs";
+import { storeSource } from "./store_source.mjs";
+import { createRequire } from "node:module";
+const at = Date.parse("2026-12-14T05:00:00Z"), day = "2026-12-14";
+const id = "p-" + "5".repeat(39);
+const bytes = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
+function packet(price, time=at, picture=bytes) {
+  const hash = sha(picture);
+  const doc = { version:1,date:day,tree:[["猫粮",[]]],rows:[{
+    id,brand:"样例",name:"模拟猫粮",category:"猫粮",spec:"1kg",code:"1234",paths:["猫粮"],
+    quantity:3,rank:10,discountPrice:null,originalPrice:price,group:null,single:true,
+    thumb:hash,gallery:[hash],shelf:1
+  }]};
+  return { doc,key:sha(JSON.stringify(doc)),at:time,image:()=>picture };
+}
+async function setup(t) {
+  const root = join(await mkdtemp(join(tmpdir(),"store-bridge-")),"petstar-store-v1");
+  for (const name of ["","data","wishes"]) await mkdir(join(root,name),{mode:0o700});
+  const store = await openPrivateStore(join(root,"data")), queue = await inbox(join(root,"wishes"));
+  const server = service(store,queue);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const base = "http://127.0.0.1:"+server.address().port;
+  const request = url => fetch(base + url);
+  const poll = async () => ({health:await request("/health").then(r=>r.ok?r.json():null),pending:await queue.pending()});
+  const push = p => store.receive(p.doc,p.key,p.image,p.at);
+  const ack = async (id,hash) => { await queue.ack(id,hash); return {id}; };
+  return {root,base,request,cloud:{poll,push,ack}};
+}
+test("同日新版、热切换、旧版本和损坏图片保护、健康与提醒去重",async t=>{
+  const {cloud,request} = await setup(t);
+  let next = packet(8);
+  const opts = { cloud,local:async()=>({day,at:next.at,cards:1,packet:async()=>next}),
+    now:at+10000,daily:async()=>({day,status:"checked"}) };
+  const first = await tick(opts);
+  assert.deepEqual(first.issues,[]);
+  const url = "/media/thumb/"+id+"?v="+first.key.slice(0,16);
+  assert.equal((await request(url)).status,200);
+  next = packet(9,at+1);
+  const passed = await tick({...opts,previous:first});
+  assert.deepEqual(passed.issues,[]);
+  assert.equal((await request(url)).status,404);
+  assert.equal((await cloud.push(next)).sent,0);
+  await assert.rejects(cloud.push(packet(8)));
+  await assert.rejects(cloud.push(packet(12,at+1)));
+  next = packet(10,at+2,Buffer.from("broken"));
+  const failure = await tick({...opts,previous:passed});
+  assert.ok(failure.issues.length);
+  assert.equal((await (await request("/api/product/"+id)).json()).originalPrice,9);
+  const messages = [], send = async text=>messages.push(text);
+  const alert = await notice(failure,{},send);
+  await notice(failure,{alert},send);
+  await notice(passed,{alert},send);
+  assert.equal(messages.length,2);
+  assert.equal((await request("/api/catalog?offset=0&offset=3")).status,400);
+});
+test("已有失败回执立即提醒，尚未生成仅在北京时间四点起提醒，断连或通知失败不得报正常",async ()=>{
+  const before = Date.parse("2026-12-14T03:15:00+08:00");
+  const key = sha("batch");
+  const health = {source:"store-v1",batch:day,updatedAt:before,cards:1,revision:key.slice(0,16)};
+  const opts = {now:before,previous:{key},cloud:{poll:async()=>({health,pending:[]})},
+    local:async()=>({day,at:before,cards:1}),daily:async()=>null};
+  assert.deepEqual((await tick(opts)).issues,[]);
+  for (const status of ["failed","review"]) {
+    const result = await tick({...opts,daily:async()=>({day,status})});
+    assert.deepEqual(result.issues,["凌晨同步未通过或缺少回执"]);
+  }
+  const late = await tick({...opts,now:before+45*60000});
+  assert.equal(late.issues.length,1);
+  const down = await tick({...opts,cloud:{poll:async()=>{throw Error("offline")}}});
+  assert.deepEqual(down.issues,["腾讯云连接未确认"]);
+  await assert.rejects(notice(down,{},async()=>{throw Error("未送达")}),/未送达/);
+});
+test("心愿先排队、重试不重复通知、跨进程保留、回执后不存原文",async t=>{
+  const {root,base,cloud,request} = await setup(t);
+  const message = {id:"wish-"+"1".repeat(32),text:"想要无香猫砂"};
+  const submit = data=>fetch(base+"/api/wishes",{method:"POST",headers:{
+    "Content-Type":"application/json","X-Petstar-Wish":"mini"},body:JSON.stringify(data)});
+  assert.equal((await submit({...message,text:"  "})).status,422);
+  assert.equal((await submit({...message,text:"15500001111"})).status,422);
+  assert.equal((await submit(message)).status,202);
+  assert.equal((await submit(message)).status,202);
+  assert.equal((await request("/api/wishes")).status,503);
+  const list = await (await inbox(join(root,"wishes"))).pending();
+  assert.equal(list.length,1);
+  let sends=0,tries=0;
+  const deliver = entry=>deliverOnce(entry,root,async action=>{
+    if (action === "-Append") return {status:"待发送"};
+    if (++tries===1) throw Error("回写失败");
+    return {status:"已发送"};
+  },async()=>{sends++});
+  const opts = {cloud,deliver,now:at,local:async()=>{throw Error()},daily:async()=>null};
+  await tick(opts);
+  assert.equal((await cloud.poll()).pending.length,1);
+  await tick(opts);
+  assert.equal(sends,1);
+  assert.equal((await cloud.poll()).pending.length,0);
+  assert.equal((await submit(message)).status,200);
+  assert.equal((await submit({...message,text:"换内容"})).status,503);
+  assert.ok(!(await readFile(join(root,"wishes",message.id+".json"),"utf8")).includes(message.text));
+});
+
+test("手机接口构建：读取版本化图片、更新时分与心愿入队，不把排队当私信成功",async t=>{
+  const {base,cloud}=await setup(t);
+  await cloud.push(packet(8));
+  const origin="https://store.example.invalid";
+  const file=new URL("../miniprogram/source.js",import.meta.url);
+  const input=await readFile(file,"utf8");
+  assert.throws(()=>storeSource(input,"http://localhost"));
+  const mod={exports:{}};
+  const adapter={
+    async request(opts) {
+      assert.equal(new URL(opts.url).origin,origin);
+      const result=await fetch(opts.url.replace(origin,base),{
+        method:opts.method, headers:opts.header, body:JSON.stringify(opts.data)
+      });
+      opts.success({statusCode:result.status,data:await result.json()});
+    },
+    async downloadFile(opts) {
+      assert.equal(new URL(opts.url).origin,origin);
+      const result=await fetch(opts.url.replace(origin,base));
+      opts.success({statusCode:result.status,tempFilePath:"wxfile://tmp/sample"});
+    }
+  };
+  new Function("module","require","wx",storeSource(input,origin))(mod,createRequire(file),adapter);
+  const source=mod.exports.selectSource({local:"1"});
+  const page=await source.list({q:"猫粮"});
+  assert.equal(page.batch,"2026-12-14 13:00");
+  const detail=await source.detail(page.items[0].id);
+  assert.equal(detail.originalPrice,8);
+  for(const url of [detail.thumb,...detail.gallery]) assert.equal(await mod.exports.photo(url),"wxfile://tmp/sample");
+  const entry={id:"wish-"+"2".repeat(32),text:"希望有更小包装"};
+  assert.deepEqual(await source.submitWish(entry),{id:entry.id,queued:true,saved:false,notified:false});
+  assert.equal((await cloud.poll()).pending.length,1);
+  await assert.rejects(source.submitWish({...entry,text:""}));
+});

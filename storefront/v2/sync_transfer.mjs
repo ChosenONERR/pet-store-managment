@@ -55,7 +55,7 @@ export async function sendPacket(packet, child) {
   const sent = new Set();
   let result;
   try {
-    child.stdin.write(JSON.stringify({ key: packet.key, doc: packet.doc }) + "\n");
+    child.stdin.write(JSON.stringify({ key: packet.key, doc: packet.doc, at: packet.at }) + "\n");
     for await (const line of responses) {
       const message = JSON.parse(line);
       if (message.result) { result = message.result; break; }
@@ -70,7 +70,7 @@ export async function sendPacket(packet, child) {
     child.stdin.end();
   }
   if (!(await done) || !result || result.key !== packet.key || result.date !== packet.doc.date ||
-      result.sent !== sent.size) throw Error("未取得正确的商城接收回执");
+      result.sent !== sent.size || result.at !== packet.at) throw Error("未取得正确的商城接收回执");
   return result;
 }
 

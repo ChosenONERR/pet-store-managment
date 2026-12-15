@@ -55,7 +55,7 @@ export async function deliver(report, previous, send, save) {
   return changed ? (active ? "已发送异常提醒" : "已发送恢复通知") : (active ? "异常未变，未重复发送" : "正常，无需通知");
 }
 
-async function cli(args) {
+export async function cli(args) {
   try {
     const entry = join(process.env.APPDATA, "npm/node_modules/@larksuite/cli/scripts/run.js");
     const { stdout } = await exec(process.execPath, [entry, ...args], { windowsHide: true, timeout: 45000 });

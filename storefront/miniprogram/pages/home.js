@@ -32,11 +32,16 @@ Page({
   copyWechat: contact.copyWechat,
   dial: contact.dial,
   data: { addressText: store.address, hasContact: contact.available, banners, hot: [], categories: [], day: "" },
-  onShow() { getApp().syncPage(this, "pages/home"); },
+  onShow() {
+    const app = getApp();
+    app.syncPage(this, "pages/home");
+    if (app.source.store && this.lastLoaded && Date.now()-this.lastLoaded > 60000) return this.onLoad();
+  },
   async onLoad() {
     if (this.data.loading) return;
     const { source } = getApp();
     const phone = !!source.phone;
+    this.lastLoaded = Date.now();
     this.setData({ local: source.local, phone, canReconnect: !source.local && !!selectSource().phone,
       loading: true, error: "", end: false, day: "", hot: [], categories: [] });
     this.seen = new Set();
@@ -57,11 +62,12 @@ Page({
         const { mode, offset } = this.cursor;
         const result = await source.list({ mode, offset });
         if (source !== getApp().source) return;
-        if (this.data.day && result.batch !== this.data.day) {
+        if (this.data.day && (result.batch !== this.data.day || this.revision !== result.revision)) {
           this.setData({ error: "商品已更新，请重新连接。", hot: [], categories: [] });
           this.cursor = null;
           return;
         }
+        this.revision = result.revision;
         const items = result.items.filter(row => {
           if (this.seen.has(row.id) || show(row).note) return false;
           this.seen.add(row.id);
@@ -79,8 +85,8 @@ Page({
       this.setData({ end: !this.cursor });
     } catch (err) {
       if (this.data.hot.length) return this.setData({ moreError: true });
-      this.setData({ loading: false, error: connectionError(err, phone, source.team),
-        canDebug: phone && !source.team && !err?.statusCode && typeof wx.setEnableDebug === "function" &&
+      this.setData({ loading: false, error: source.store ? "商品暂时无法更新，请稍后重试。" : connectionError(err, phone, source.team),
+        canDebug: phone && !source.store && !source.team && !err?.statusCode && typeof wx.setEnableDebug === "function" &&
           !wx.getAppBaseInfo?.().enableDebug });
     } finally {
       this.inFlight = false;

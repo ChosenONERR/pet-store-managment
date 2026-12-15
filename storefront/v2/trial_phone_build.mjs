@@ -1,12 +1,15 @@
 // One isolated developer preview. Do not reuse the directory for another build.
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { storeSource } from "./store_source.mjs";
 
 const source = new URL("../miniprogram/", import.meta.url);
 const team = process.argv[2] === "--team";
 const demoOnly = process.argv[2] === "--demo";
+const store = process.argv[2] === "--store";
 const check = process.argv.at(-1) === "--check";
-assert.equal(process.argv.length, (team || demoOnly ? 3 : 2) + Number(check));
+assert(!store || check, "备案期间商城 HTTPS 构建仅允许 --check");
+assert.equal(process.argv.length, (store || team || demoOnly ? 3 : 2) + Number(check));
 const out = new URL(demoOnly ? "../../outputs/xingban_demo_contact_20261215/" :
   team ? "../../outputs/xingban_team_trial_20261214/" :
   "../../outputs/xingban_phone_preview_20261214_r3/", import.meta.url);
@@ -25,9 +28,15 @@ const replace = (file, pattern, replacement) => {
   content.set(file, after);
 };
 // No loopback submission code in a phone or team build.
-replace("source.js", /\/\/ Separate, explicitly enabled[^]*?\n}\n/, "");
+if (!store) replace("source.js", /\/\/ Separate, explicitly enabled[^]*?\n}\n/, "");
 let card;
-if (demoOnly) {
+if (store) {
+  content.set("source.js", storeSource(content.get("source.js"), "https://store.example.invalid"));
+  replace("app.js", "petstar:local:cart:v1", "petstar:store:cart:v1");
+  for (const page of ["home","catalog"]) replace("pages/" + page + ".wxml","本机预览","更新于");
+  replace("pages/cart.wxml","本机商品","到店自取");
+  replace("pages/home.wxml", /<view wx:if="\{\{phone\}\}" bindtap="showDemo">[^<]+<\/view>/, "");
+} else if (demoOnly) {
   // Read only the owner's explicit local input. Never embed a contact in source control.
   if (!check || process.env.PETSTAR_DEMO_CARD) {
     const { PETSTAR_DEMO_CARD: path, PETSTAR_DEMO_PHONE: phone, PETSTAR_DEMO_WECHAT: wechat } = process.env;
@@ -70,13 +79,15 @@ if (demoOnly) {
 }`);
   replace("app.js", "petstar:local:cart:v1", "petstar:phone:20261214:cart:v1");
 }
-for (const page of ["home", "catalog"]) replace("pages/" + page + ".wxml", "本机预览", "内测");
-replace("pages/cart.wxml", "本机商品", "内测商品");
+if (!store) {
+  for (const page of ["home", "catalog"]) replace("pages/" + page + ".wxml", "本机预览", "内测");
+  replace("pages/cart.wxml", "本机商品", "内测商品");
+}
 content.set("project.config.json", JSON.stringify({
   projectname: config.projectname + "内测", appid: config.appid, compileType: "miniprogram",
-  miniprogramRoot: "./", setting: { es6: true, urlCheck: team || demoOnly }
+  miniprogramRoot: "./", setting: { es6: true, urlCheck: store || team || demoOnly }
 }, null, 2));
-assert(!/submitWish|11697|\/api\/wishes/.test(content.get("source.js")));
+if (!store) assert(!/submitWish|11697|\/api\/wishes/.test(content.get("source.js")));
 if (check) {
   for (const [file, body] of content) {
     if (file.endsWith(".js")) new Function(body);

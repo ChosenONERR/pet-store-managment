@@ -1,5 +1,6 @@
 const sample = require("./sample");
 const origin = "http://127.0.0.1:11696";
+const storeMode = false; // Enabled only in the dedicated HTTPS build, never by launch parameters.
 const idPattern = /^p-\d{39}$/;
 const sign = origin + "/assets/sign.webp";
 
@@ -18,7 +19,16 @@ function request(path) {
   });
 }
 
-function product(p) {
+function version(data) {
+  if (!storeMode) return "";
+  if (data.source !== "store-v1" || !/^[a-f0-9]{16}$/.test(data.revision) ||
+      !Number.isSafeInteger(data.updatedAt) || data.updatedAt <= 0 ||
+      new Date(data.updatedAt + 28800000).toISOString().slice(0,10) !== data.batch)
+    throw Error("商品版本不符");
+  return "?v=" + data.revision;
+}
+
+function product(p, suffix) {
   if (!p || !idPattern.test(p.id) || typeof p.name !== "string" || typeof p.inStock !== "boolean")
     throw new Error("商品格式不符");
   for (const price of [p.originalPrice, p.discountPrice]) {
@@ -35,7 +45,7 @@ function product(p) {
     ...(p.minimum ? { minimum:p.minimum, shortStock:p.shortStock === true } : {}),
     ...(p.stripsPerBox ? { stripsPerBox:p.stripsPerBox, boxLabel:p.boxLabel } : {}),
     originalPrice: p.originalPrice, discountPrice: p.discountPrice, inStock: p.inStock,
-    variantCount: p.variantCount || 1, thumb: p.thumb === thumb ? origin + thumb : "" };
+    variantCount: p.variantCount || 1, thumb: p.thumb === thumb ? origin + thumb + suffix : "" };
 }
 
 const local = {
@@ -47,7 +57,10 @@ const local = {
         || !Array.isArray(result.items) || result.items.length > 5
         || !(result.nextOffset === null || Number.isSafeInteger(result.nextOffset) && result.nextOffset > offset))
       throw new Error("不是本机验收版本");
-    return { items: result.items.map(product), categories: result.categories, batch: result.batch,
+    const suffix = version(result);
+    const stamp = storeMode ? new Date(result.updatedAt + 28800000).toISOString().slice(0,16).replace("T"," ") : "";
+    return { items: result.items.map(item => product(item,suffix)), categories: result.categories,
+      batch: stamp || result.batch, revision: suffix,
       nextOffset: result.nextOffset };
   },
   async detail(id) {
@@ -56,11 +69,12 @@ const local = {
     if (p === null) return null;
     if (p.id !== id || !Number.isSafeInteger(p.quantity) || p.quantity < 0 || p.inStock !== (p.quantity > 0))
       throw new Error("规格或库存不一致");
+    const suffix = version(p);
     const gallery = p.gallery.map((path, i) => {
       if (path !== "/media/gallery/" + id + "/" + i) throw new Error("图集路径不符");
-      return origin + path;
+      return origin + path + suffix;
     });
-    return { ...product(p), quantity: p.quantity, gallery,
+    return { ...product(p,suffix), revision:suffix, quantity: p.quantity, gallery,
       variants: p.variants.filter(v => idPattern.test(v.id)).map(v => ({ id: v.id, spec: v.spec })) };
   }
 };
@@ -88,7 +102,9 @@ function submitWish(data) {
 const photos = new Map();
 function photo(url) {
   if (!url || !url.startsWith(origin + "/")) return Promise.resolve("");
-  if (url !== sign && !/^\/media\/(?:thumb\/p-\d{39}|gallery\/p-\d{39}\/\d+)$/.test(url.slice(origin.length)))
+  const path = url.slice(origin.length);
+  if (storeMode && !/\?v=[a-f0-9]{16}$/.test(path)) return Promise.resolve("");
+  if (url !== sign && !/^\/media\/(?:thumb\/p-\d{39}|gallery\/p-\d{39}\/\d+)$/.test(storeMode ? path.slice(0,-19) : path))
     return Promise.resolve("");
   if (photos.has(url)) return photos.get(url);
   const pending = new Promise((resolve, reject) => {

@@ -92,6 +92,11 @@ try {
             $pos=$last+1
             if($pos -gt 2001){throw '心愿页已满，需扩容'}
             $stamp=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetime]::UtcNow,'China Standard Time').ToString('yyyy-MM-dd HH:mm:ss')
+            if ($null -ne $entry.at) {
+                $submitted=[DateTimeOffset]::FromUnixTimeMilliseconds([long]$entry.at)
+                if ($submitted -gt [DateTimeOffset]::UtcNow.AddMinutes(5)) { throw '心愿时间异常' }
+                $stamp=$submitted.ToOffset([TimeSpan]::FromHours(8)).ToString('yyyy-MM-dd HH:mm:ss')
+            }
             Write-Values ("A{0}:D{0}" -f $pos) @($stamp,$body,'待发送',$entry.id)
             $status='待发送'
         }else{

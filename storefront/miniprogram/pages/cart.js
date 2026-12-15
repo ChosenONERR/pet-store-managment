@@ -26,6 +26,8 @@ Page({
       }));
       if (!current()) return;
     }
+    const revisions = new Set([...details.values()].map(item => item?.revision).filter(Boolean));
+    if (revisions.size > 1) details.clear(); // Never total mixed prices during a switchover.
     const result = cart(lines, id => details.get(id), snapshots, app.unchecked);
     for (const row of result.lines) {
       const p = details.get(row.id);

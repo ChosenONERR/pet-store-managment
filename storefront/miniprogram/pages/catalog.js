@@ -6,7 +6,7 @@ Page({
     const app = getApp(), route = app.route;
     app.route = null;
     app.syncPage(this, "pages/catalog");
-    if (!route && this.data.items.length) return;
+    if (!route && this.data.items.length && !app.source.store) return;
     clearTimeout(this.timer);
     this.close();
     this.setData({ local: app.source.local, q: route?.q || "", category: route?.category || "" });
@@ -21,6 +21,8 @@ Page({
     try {
       const page = await getApp().source.list({ category, q, offset });
       if (this.run !== run) return;
+      if (offset && this.revision !== page.revision) return this.load(0);
+      this.revision = page.revision;
       const changes = { categories: page.categories, next: page.nextOffset, loading: false, day: page.batch || "" };
       page.items.forEach((row, index) => { changes["items[" + (offset + index) + "]"] = show(row); });
       this.setData(changes);
