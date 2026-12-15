@@ -1,0 +1,25 @@
+[Unit]
+Description=Petstar private read-only product catalog
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/petstar-store-v1
+ExecStart=/usr/local/bin/node /home/ubuntu/petstar-store-v1/v2/cloud_service.mjs --catalog
+Restart=always
+RestartSec=10
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=/home/ubuntu/petstar-store-v1
+InaccessiblePaths=/home/ubuntu/petstar-store-v1/wishes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1/32
+
+[Install]
+WantedBy=multi-user.target

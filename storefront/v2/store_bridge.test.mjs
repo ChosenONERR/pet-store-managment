@@ -23,11 +23,11 @@ function packet(price, time=at, picture=bytes) {
   }]};
   return { doc,key:sha(JSON.stringify(doc)),at:time,image:()=>picture };
 }
-async function setup(t) {
+async function setup(t, catalogOnly = false) {
   const root = join(await mkdtemp(join(tmpdir(),"store-bridge-")),"petstar-store-v1");
   for (const name of ["","data","wishes"]) await mkdir(join(root,name),{mode:0o700});
   const store = await openPrivateStore(join(root,"data")), queue = await inbox(join(root,"wishes"));
-  const server = service(store,queue);
+  const server = service(store,catalogOnly ? null : queue);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   t.after(()=>server.close());
@@ -38,6 +38,22 @@ async function setup(t) {
   const ack = async (id,hash) => { await queue.ack(id,hash); return {id}; };
   return {root,base,request,cloud:{poll,push,ack}};
 }
+test("备案常驻模式只传商品，禁用心愿且不投递队列",async t=>{
+  const {base,cloud} = await setup(t,true);
+  const body = {id:"wish-"+"3".repeat(32),text:"小包装"};
+  const response = await fetch(base+"/api/wishes",{method:"POST",headers:{
+    "Content-Type":"application/json","X-Petstar-Wish":"mini"},body:JSON.stringify(body)});
+  assert.equal(response.status,405);
+  assert.deepEqual((await cloud.poll()).pending,[]);
+  let attempted = false;
+  const result = await tick({catalogOnly:true,now:at,daily:async()=>({day,status:"checked"}),
+    local:async()=>({day,at,cards:1,packet:async()=>packet(8)}),
+    cloud:{...cloud,poll:async()=>({health:(await cloud.poll()).health,pending:[{...body,at:Date.now()}]})},
+    deliver:async()=>{attempted=true;}});
+  assert.deepEqual(result.issues,[]);
+  assert.equal(result.cards,1);
+  assert.equal(attempted,false);
+});
 test("同日新版、热切换、旧版本和损坏图片保护、健康与提醒去重",async t=>{
   const {cloud,request} = await setup(t);
   let next = packet(8);

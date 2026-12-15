@@ -1,5 +1,13 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-15 商城商品常驻（优先于下方临时验收）
+
+- 后端基线 ac73bf6 已推送。店主另授权仅开启私有商品常驻和绑定店主的故障、恢复私信。备案期间不启用心愿收取、转交或线上访问。原有 02:30 商品导出与手动「同步商城」仍是来源，新增进程不启动导出，不动美团、日结、财务表或原站。
+- storefront/v2/petstar-store.service 对应腾讯云 /etc/systemd/system/petstar-store.service，开机由 systemd 以普通账号启动 cloud_service.mjs --catalog，异常退出 10 秒后重启。仅监听 127.0.0.1:11698，文件系统内只读映射商城根，屏蔽 wishes/，心愿 POST 拒绝。SSH 独立进程 --health 仅取商品状态，--receive 校验及切换数据；不使用含留言的 --poll。初装只更换同名入口，原入口和配置留在私有根的 boot-* 备份目录，不自动清理。
+- 只读检查用 systemctl status petstar-store.service 与回环 /health；如需暂停，先停电脑端再停云端，避免误报。禁用须另行确认，不能重启主机、开放端口、覆盖其他服务或直接运行会读写心愿的 --watch、--once、--serve。
+- 本机 Petstar-Storefront-Bridge：agent/configure_store_bridge.ps1 无参数为初装前预检，-Install 仅允许首次注册并立即启动，已存在拒绝覆盖。Windows 店主交互登录后 45 秒启动 agent/run_store_bridge.vbs → Node storefront/v2/store_bridge.mjs --catalog-watch，普通权限无窗口，禁止重叠，无时长上限；退出失败由计划任务每隔 5 分钟尝试恢复，最多 6 次。依赖原店主用户的运行环境、既有 SSH 身份与飞书绑定；不保存密码。未登录、关机、休眠或断网时不能确保及时同步及提醒。
+- 启用后每轮结束间隔 60 秒，核对商品版本、时间及卡数，有变化才发已核验展示批次；问题与恢复才通知店主，回执位置 agent/state/store_bridge_status.json，catalogOnly 必须为 true。查看任务运行状态和 inspected 是否推进，不能仅看注册成功；提醒失败须核查 noticeFailed。备案后接心愿必须另行切换服务、同步器和小程序，不能直接暴露此端口。
+
 ## 2026-12-15 星伴商城 · 腾讯云私有联调（覆盖早期只读演练约定）
 
 - 状态：前端验收基线 main 2570630 已推送。跳过多人体验版。服务器已有独立运行文件和两个商品版本，临时验收服务已停；未设置自启动，未开公网，未改原站、DNS、防火墙、原 02:30 任务或经营日结。完整交接见 design/mini_store_tasks.md。备案前不对外接入，店主明确本次仅隔离验心愿，无真实写表、私信或旧留言重放。

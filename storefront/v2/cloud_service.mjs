@@ -18,6 +18,7 @@ export function service(store, wishes) {
           req.headers.host !== "127.0.0.1:" + req.socket.localPort ||
           req.headers.origin || req.headers["sec-fetch-site"] === "cross-site") return reply(403);
       if (req.url === "/api/wishes" && req.method === "POST") {
+        if (!wishes) return reply(405);
         if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "") ||
             req.headers["x-petstar-wish"] !== "mini") return reply(403);
         recent = recent.filter(at => at > Date.now() - 60000);
@@ -78,20 +79,20 @@ async function main(action) {
   process.umask(0o077);
   const dir = name => fileURLToPath(new URL("../" + name, import.meta.url));
   const store = await openPrivateStore(dir("data"));
-  const wishes = await inbox(dir("wishes"));
-  if (action === "--serve") {
+  const wishes = ["--serve","--poll","--ack"].includes(action) ? await inbox(dir("wishes")) : null;
+  if (action === "--serve" || action === "--catalog") {
     const server = service(store, wishes);
     server.listen(11698, "127.0.0.1");
     process.once("SIGTERM", () => server.close());
     return;
   }
-  if (action === "--poll") {
+  if (action === "--poll" || action === "--health") {
     let health = null;
     try {
       const response = await fetch("http://127.0.0.1:11698/health", { signal:AbortSignal.timeout(12000), redirect:"error" });
       if (response.ok) health = await response.json();
     } catch { /* An offline origin must not stop wish delivery. */ }
-    return console.log(JSON.stringify({ health, pending:await wishes.pending() }));
+    return console.log(JSON.stringify(wishes ? { health, pending:await wishes.pending() } : { health }));
   }
   const lines = createInterface({ input:process.stdin, crlfDelay:Infinity });
   const input = lines[Symbol.asyncIterator]();

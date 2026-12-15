@@ -61,7 +61,7 @@ export async function candidate(root = base, records = state) {
   return { at, day:p.day, cards:result.cards, packet };
 }
 
-export function remote(identity) {
+export function remote(identity, catalogOnly = false) {
   const run = action => spawn("ssh", ["-T","-o","BatchMode=yes","-o","IdentitiesOnly=yes",
     "-o","StrictHostKeyChecking=yes","-o","UpdateHostKeys=no","-o","ConnectTimeout=10",
     "-o","ClearAllForwardings=yes","-o","ForwardAgent=no","-i",identity,"ubuntu@159.75.159.236",
@@ -83,7 +83,7 @@ export function remote(identity) {
     proc.stdin.end(payload ? JSON.stringify(payload) + "\n" : "");
   });
   return {
-    poll: () => call("--poll"),
+    poll: () => call(catalogOnly ? "--health" : "--poll"),
     ack: (id,hash) => call("--ack",{ id,hash }),
     push: packet => sendPacket(packet,run("--receive"))
   };
@@ -124,7 +124,7 @@ function healthy(health, local, key) {
     health.updatedAt === local.at && health.batch === local.day &&
     health.cards === local.cards && key && health.revision === key.slice(0,16);
 }
-export async function tick({ cloud, local = candidate, deliver = deliverOnce, previous = {},
+export async function tick({ cloud, local = candidate, deliver = deliverOnce, previous = {}, catalogOnly = false,
     now = Date.now(), daily = day => optional(join(state,"storefront_daily_" + day + ".json")) }) {
   const issues = [];
   const day = dayOf(now);
@@ -135,7 +135,7 @@ export async function tick({ cloud, local = candidate, deliver = deliverOnce, pr
   let health, pending = [], key = previous.key;
   try { ({ health, pending } = await cloud.poll()); }
   catch { return { ...previous, day, inspected:now, issues:[...issues,"腾讯云连接未确认"] }; }
-  const failed = await relay(pending,cloud.ack,deliver).catch(() => 1);
+  const failed = catalogOnly ? 0 : await relay(pending,cloud.ack,deliver).catch(() => 1);
   if (failed) issues.push("有心愿未确认双送，请核对待发送行及私信");
   try {
     const batch = await local();
@@ -159,16 +159,17 @@ export async function notice(result, previous, send) {
   if (!problem && !previous.alert) return "";
   const key = "store-" + sha(result.day + ":" + problem + ":" + (previous.since || 0)).slice(0,36);
   if (previous.alert === key) return key;
-  await send("商城同步｜" + (problem || "连接、版本和心愿投递检查已恢复正常"),key);
+  await send("商城同步｜" + (problem || "同步检查已恢复正常"),key);
   return problem ? key : "";
 }
 
-async function watch(identity, once) {
+async function watch(identity, once, catalogOnly) {
   const path = join(state,"store_bridge_status.json");
-  const cloud = remote(identity);
+  const cloud = remote(identity,catalogOnly);
   do {
     const previous = await optional(path) || {};
-    const result = await tick({ cloud,previous });
+    const result = await tick({ cloud,previous,catalogOnly });
+    result.catalogOnly = catalogOnly;
     result.since = previous.since || 0;
     try {
       result.alert = await notice(result,previous,async (message,key) =>
@@ -186,7 +187,7 @@ async function watch(identity, once) {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [mode, identity, ...rest] = process.argv.slice(2);
-  if (process.platform !== "win32" || !["--once","--watch"].includes(mode) || !identity || rest.length)
-    throw Error("仅店主电脑显式运行 --once 或 --watch");
-  await watch(identity,mode === "--once");
+  if (process.platform !== "win32" || !["--once","--watch","--catalog-watch"].includes(mode) || !identity || rest.length)
+    throw Error("仅店主电脑显式运行 --once、--watch 或 --catalog-watch");
+  await watch(identity,mode === "--once",mode === "--catalog-watch");
 }
