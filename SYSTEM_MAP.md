@@ -174,6 +174,12 @@
 - `storefront/v2/shared_night.mjs YYYY-MM-DD` 是仅限本机的独立消费者（后台派发或失败后单独补跑），依赖 Node、捆绑 Python、openpyxl、Pillow、原浏览器代理、已登录的本店商品页和本机基准。经 trial_sync.py --shared、check_night.py、work/check_meituan_export.py 只读校验原表、本店下载历史元数据、全量规格和分类；不再下载整表，不读取健康日结来决定是否运行。只对同身份、同父商品、同序来源复用 12/12 基准和 12/13 私有试跑增量图，不刷新新图。本机 outputs/customer_storefront_preview/shared_night_业务日_原表摘要/ 下 running.pending 独占，candidate.json 为私有候选，result.json 为最后写入的核对摘要：checked、review 或 failed；残留锁先核查进程，禁止盲删。成功及待核不自动覆盖。未签发交付凭证，不接触账表、不变更美团商品、不通知、不发布、不替换留存。仅替代此前关于本机夜间候选的限制，不改变其他试验和上线边界。
 - 离线回归：work/test_night_sync_recovery.ps1（按告警内容区分两处配送费循环，不改账务行为）、work/test_meituan_export_evidence.mjs、storefront/test_sync_catalog.py、storefront/v2/sync_versions.test.mjs。真实跨日首次验收仍待 12/14 凌晨自然运行。
 
+## 指定补货与历史订单利润复核（公开脱敏版）
+
+- `work/backfill_confirmed_public.ps1`：从一次性补录脚本提取的离线预演，按稳定商品 ID、日期依次计算入库均价、指定订单成本差额及线下销售与赠品。手工运行 `pwsh -NoProfile -File work/backfill_confirmed_public.ps1`。
+- `work/verify_box_cost_public.ps1`：按期初和销售流水核对整盒转单件的均价及剩余库存。手工运行 `pwsh -NoProfile -File work/verify_box_cost_public.ps1`。
+- 仅依赖 PowerShell 7；两份公开脚本仅读取内置合成数据、输出核算结果，不访问平台、不读私有账本、不接受写入参数。真实单据、经营数据、事务记录及本机写入版不得公开；专项写入不可盲目重跑。
+
 ## 接手时的阅读顺序
 
 1. `AGENTS.md`：必须遵守的业务边界、财务口径和操作规则。
