@@ -47,7 +47,7 @@ async function review(){
   const active=await json(join(root,"active.json"));
   check([active.phone,active.dir].every(dir=>/^\d{13}-[a-f0-9-]{36}$/.test(dir)));
   check(active.revision===info.revision && active.at===info.at);
-  const phone=await customerPhone(cfg);
+  const phone=await customerPhone(cfg,active.access);
   for(const file of ["owner.js","owner.png"])
     phone.set("mini/"+file,await readFile(join("D:/pet_store/website/outputs/xingban_demo_contact_20261215",file)));
   const bytes=await verifyPhone(join(root,active.phone,"phone"),phone);
@@ -60,8 +60,9 @@ async function review(){
   check((await lstat(join(accepted,"shop.verified"))).isFile());
   const guest=await json(join(accepted,"server/functions/shelfGuest/customer.json"));
   check(Number.isSafeInteger(guest.start) && guest.env===cfg.env && guest.appid===cfg.appid);
-  const expectedGuest=new Map(phone);
-  expectedGuest.set("mini/source.js",source.replace('name: "shelfCustomer"','name: "shelfGuest"')
+  const expectedGuest=await customerPhone(cfg);
+  for(const name of ["mini/owner.js","mini/owner.png"]) expectedGuest.set(name,phone.get(name));
+  expectedGuest.set("mini/source.js",expectedGuest.get("mini/source.js").replace('name: "shelfCustomer"','name: "shelfGuest"')
     .replace('name:"shelfWish"','name:"shelfGuest"')
     .replace("petstar:shelfCustomer:", "petstar:shelfGuest:"+guest.start+":"));
   await verifyPhone(join(accepted,"phone"),expectedGuest);
@@ -72,7 +73,8 @@ async function review(){
   }
   check(policies.shelfCustomer.revision===info.revision && policies.shelfCustomer.updatedAt===info.at);
   const restricted=restrictedRoutes(cfg,policies);
-  console.log("验收包与候选页面一致，已核对独立入口和缓存。",{
+  check(restricted.length===(active.access==="customers"?0:2));
+  console.log("已按各自模板核对验收包、候选页面、入口和缓存。",{
     pages:JSON.parse(phone.get("mini/app.json")).pages.length,files:phone.size-1,
     bytes,cards:info.cards,batch:info.day,restricted});
   if(restricted.length){

@@ -10,6 +10,7 @@ import {cleanEntry} from "./cloud_wishes.mjs";
 import {sha,digest} from "./cloud_catalog.mjs";
 import queue from "./shelf_wish_queue.cjs";
 import {follow,sync} from "./shelf_customer_sync.mjs";
+import {customerWishEntry} from "./shelf_customer.mjs";
 
 const {keyFor,prefix}=queue;
 const live="D:/pet_store/website";
@@ -61,8 +62,11 @@ async function preflight(cfg) {
     "agent/wish_receiver.mjs","agent/notify_storefront_owner.mjs"]) {
     ensure(await source(new URL("../../"+name,import.meta.url))===await source(join(live,name)));
   }
-  const entry=(await source(new URL("shelf_wish_queue.cjs",import.meta.url)))
+  const active=await json(join(base,"../xingban_shelf_candidate/active.json"));
+  const entry=active.access==="customers"?(await customerWishEntry()).replaceAll("\r\n","\n").trim():
+    (await source(new URL("shelf_wish_queue.cjs",import.meta.url)))
     .replace("../miniprogram/need_guard.js","./need_guard.js");
+  ensure(sha(entry)===active.shelfWish);
   const fn=await tcb(cfg,"fn detail shelfWish");
   ensure(fn.Status==="Active" && fn.Type==="Event" && fn.Handler==="index.main" &&
     Array.isArray(fn.Triggers) && !fn.Triggers.length &&

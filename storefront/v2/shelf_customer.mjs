@@ -1,4 +1,4 @@
-// Offline only. Export a member-limited candidate from a verified revision.
+// Offline only. Export a candidate from a verified revision.
 import { readFile, writeFile, mkdir, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -10,7 +10,8 @@ import { sha, digest, checkManifest } from "./cloud_catalog.mjs";
 
 const read = name => readFile(new URL(name,import.meta.url),"utf8");
 const out = fileURLToPath(new URL("../../outputs/",import.meta.url));
-export async function customerPhone(cfg) {
+export async function customerPhone(cfg,mode="members") {
+  assert(["members","customers"].includes(mode));
   const files = await build(cfg);
   const phone = new Map([...files].filter(([name])=>name.startsWith("mini/")));
   const project = JSON.parse(files.get("project.config.json"));
@@ -46,6 +47,17 @@ export async function customerPhone(cfg) {
   change("source.js","const requireStock = false;","const requireStock = true;");
   change("source.js","store: true","store: false");
   phone.set("mini/source.js",phone.get("mini/source.js")+"\n"+await read("shelf_customer_wish.js"));
+  if (mode==="customers") {
+    change("source.js","if (result.queued === false",`if (data.action==="submit" && ["minute","day"].includes(result.limited)) return result;
+  if (result.queued === false`);
+    change("pages/wish.js","if (result.rejected === true)",`if (result.limited) {
+        notice("心愿暂未提交", result.limited==="day" ?
+          "今天的提交次数已用完，内容已保留。请明天再试，或直接联系店主。" :
+          "提交有点频繁，内容已保留。请稍等一分钟再试。", true);
+        return;
+      }
+      if (result.rejected === true)`);
+  }
   for (const [name,data] of phone) {
     if (name.endsWith(".js")) new Function(data);
     if (typeof data==="string") assert.doesNotMatch(data,/内测|预览|模拟商品|调试|vConsole|setEnableDebug|shelfPrivate|shelfWishTrial|127\.0\.0\.1/i,name);
@@ -79,10 +91,16 @@ export async function functionsFor(cfg,info,raw,access) {
       files.set(base+"customer.json",JSON.stringify({...shared,bucket:info.root.split("/shelfPrivate")[0]}));
       files.set(base+"need_guard.js",await read("../miniprogram/need_guard.js"));
       files.set(base+"index.js",(await read("shelf_wish_queue.cjs")).replace("../miniprogram/need_guard.js","./need_guard.js"));
+      if(access.mode==="customers") {
+        files.set(base+"shelf_wish_queue.cjs",files.get(base+"index.js"));
+        files.set(base+"package.json",JSON.stringify({name:"shelfwish",private:true,main:"index.js",
+          dependencies:{"wx-server-sdk":"3.0.1","cos-nodejs-sdk-v5":"2.15.4"}}));
+        files.set(base+"index.js",await customerWishEntry());
+      }
     } else {
       files.set(base+"customer.json",JSON.stringify({...shared,images,revision:info.revision,root:info.root,updatedAt:info.at}));
       files.set(base+"catalog.json",raw);
-      files.set(base+"index.js","// Member catalog: "+sha(JSON.stringify([info.at,info.revision,images,shared]))+"\n"+await read("shelf_customer.cjs"));
+      files.set(base+"index.js",(access.mode==="customers"?"// Customer catalog: ":"// Member catalog: ")+sha(JSON.stringify([info.at,info.revision,images,shared]))+"\n"+await read("shelf_customer.cjs"));
       for (const lib of ["cloud_catalog.mjs","shelf_reader.mjs","shop_index.mjs"]) files.set(base+lib,await read(lib));
     }
   }
@@ -108,16 +126,21 @@ export async function currentBatch(cfg) {
   return {info,raw:await readFile(join(dir,"catalog.json"),"utf8")};
 }
 
-export async function prepare(catalogOnly=false) {
+export async function customerWishEntry() {
+  const dependencies=await Promise.all(["shelf_caller.cjs","shelf_wish_queue.cjs","../miniprogram/need_guard.js"].map(read));
+  return "// Customer quota: "+sha(JSON.stringify(dependencies.map(s=>s.replaceAll("\r\n","\n"))))+"\n"+await read("shelf_limit.cjs");
+}
+
+export async function prepare(catalogOnly=false,mode="members") {
   const cfg = await settings();
   const {info,raw} = await currentBatch(cfg);
-  const phone = catalogOnly ? new Map() : await customerPhone(cfg);
+  const phone = catalogOnly ? new Map() : await customerPhone(cfg,mode);
   if (!catalogOnly) for (const name of ["owner.js","owner.png"]) {
     const data = await readFile(join(out,"xingban_shelf_private","mini",name));
     assert(data.length>25 && data.equals(await readFile(join("D:/pet_store/website/outputs/xingban_demo_contact_20261215",name))));
     phone.set("mini/"+name,data);
   }
-  const server = await functionsFor(cfg,info,raw,{mode:"members",members:[cfg.member]});
+  const server = await functionsFor(cfg,info,raw,mode==="members"?{mode,members:[cfg.member]}:{mode});
   if (catalogOnly) for (const name of server.keys()) if (name.startsWith("functions/shelfWish/")) server.delete(name);
   server.set("project.config.json",JSON.stringify({appid:cfg.appid,compileType:"miniprogram",cloudfunctionRoot:"functions/"}));
   const dir = join(out,"xingban_shelf_candidate",Date.now()+"-"+randomUUID());

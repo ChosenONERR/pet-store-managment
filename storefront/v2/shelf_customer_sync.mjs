@@ -3,7 +3,7 @@ import {readFile,writeFile,readdir,rename} from "node:fs/promises";
 import {join,basename} from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {setTimeout as sleep} from "node:timers/promises";
-import {settings,storageRoot,tcb,deployMember} from "./shelf_private.mjs";
+import {settings,storageRoot,tcb,deployMember,deployCustomer} from "./shelf_private.mjs";
 import {prepare,currentBatch} from "./shelf_customer.mjs";
 import {sha,digest} from "./cloud_catalog.mjs";
 
@@ -19,13 +19,19 @@ export function needsSync(previous,info) {
   return info.at>previous.at;
 }
 
-async function verify(cfg,name,expected) {
-  const fn=await tcb(cfg,"fn detail "+name);
+async function verify(cfg,name,expected,deploying=false) {
+  let fn=await tcb(cfg,"fn detail "+name);
+  for(let n=0;deploying && n<3 && (fn.Status!=="Active" || fingerprint(fn.CodeInfo || "")!==expected);n++){
+    await sleep(2000);
+    fn=await tcb(cfg,"fn detail "+name);
+  }
   ensure(fn.Status==="Active" && fn.Type==="Event" && fn.Handler==="index.main" &&
     Array.isArray(fn.Triggers) && !fn.Triggers.length && typeof fn.CodeInfo==="string" &&
     fingerprint(fn.CodeInfo)===expected,"source");
   const result=await tcb(cfg,"fn invoke "+name);
   const reply=typeof result.RetMsg==="string"?JSON.parse(result.RetMsg):result.RetMsg;
+  if(deploying && reply?.unavailable && [400,401,403,404,409,"module","check","storage"].includes(reply.probe))
+    console.error("quota probe failed",reply.probe);
   ensure(result.InvokeResult===0 && !result.ErrMsg && reply?.denied===true && Object.keys(reply).length===1,"identity");
 }
 
@@ -37,13 +43,24 @@ async function isSample(cfg,name) {
     fn.Triggers?.length===0 && fingerprint(fn.CodeInfo)===sample;
 }
 
+export function accessFor(previous,mode) {
+  const current=previous && Object.hasOwn(previous,"access")?previous.access:"members";
+  ensure(["members","customers"].includes(current),"access");
+  if(mode!=="--promote")return current;
+  ensure(previous && current==="members","promotion");
+  return "customers";
+}
+
 export async function sync(mode) {
   const initial=mode==="--install";
-  ensure(initial || mode==="--check" || mode==="--follow","mode");
+  const promote=mode==="--promote";
+  ensure(initial || promote || mode==="--check" || mode==="--follow","mode");
   const cfg=await settings();
   const {info}=await currentBatch(cfg);
   const previous=await read(status).catch(e=>{if(e.code!=="ENOENT")throw e;return null;});
   ensure(initial?!previous:!!previous,"state");
+  const access=accessFor(previous,mode);
+  if(promote)ensure(!needsSync(previous,info),"pending update");
   if (previous && !needsSync(previous,info) && mode==="--follow") return false;
   ensure(await storageRoot(cfg)===info.root,"storage");
   if (mode==="--check") {
@@ -57,15 +74,17 @@ export async function sync(mode) {
     ensure(list.TotalCount===list.Functions.length && !targets.length,"occupied");
   } else await verify(cfg,"shelfCustomer",previous.shelfCustomer);
 
-  const mark=join(root,"attempt-"+info.at+".json");
+  if(promote)await verify(cfg,"shelfWish",previous.shelfWish);
+  const mark=join(root,(promote?"promote-":"attempt-")+info.at+".json");
   ensure(!(await readdir(root)).includes(basename(mark)),"unresolved attempt");
-  const pack=await prepare(!initial);
+  const pack=await prepare(!initial && !promote,access);
   ensure(pack.info.at===info.at && pack.info.revision===info.revision,"changed");
   const project=join(pack.dir,"server");
-  const next={...previous,at:info.at,revision:info.revision,dir:basename(pack.dir)};
-  if(initial)next.phone=next.dir;
-  await writeFile(mark,JSON.stringify({dir:next.dir}),{flag:"wx",flush:true});
-  for(const name of initial?["shelfWish","shelfCustomer"]:["shelfCustomer"]) {
+  const next={...previous,access,at:info.at,revision:info.revision,dir:basename(pack.dir)};
+  if(initial || promote)next.phone=next.dir;
+  await writeFile(mark,JSON.stringify({dir:next.dir,previous}),{flag:"wx",flush:true});
+  const deploy=access==="customers"?deployCustomer:deployMember;
+  for(const name of initial || promote?["shelfWish","shelfCustomer"]:["shelfCustomer"]) {
     const folder=join(project,"functions",name);
     const keys=[...pack.server.keys()].filter(k=>k.startsWith("functions/"+name+"/"));
     ensure((await readdir(folder)).length===keys.length,"unexpected files");
@@ -73,18 +92,25 @@ export async function sync(mode) {
       ensure((await readFile(join(project,key))).equals(Buffer.from(pack.server.get(key))),"modified");
     next[name]=fingerprint(pack.server.get("functions/"+name+"/index.js"));
     console.log("deploy",name);
-    await deployMember(cfg,project,name);
+    await deploy(cfg,project,name);
     if(initial && await isSample(cfg,name)) {
       console.log("new empty template",name);
       await deployMember(cfg,project,name);
     }
-    await verify(cfg,name,next[name]);
+    try {
+      await verify(cfg,name,next[name],true);
+    } catch (err) {
+      if (!promote) throw err;
+      // A remote package can be installed before cold initialization finishes.
+      await sleep(3000);
+      await verify(cfg,name,next[name],true);
+    }
     console.log("verified",name);
     await writeFile(join(pack.dir,name+".verified"),next[name],{flag:"wx",flush:true});
   }
   await writeFile(status+".next",JSON.stringify(next),{flag:"wx",flush:true});
   await rename(status+".next",status);
-  console.log("member catalog",info.day,info.cards);
+  console.log(access,info.day,info.cards);
   return true;
 }
 
@@ -111,7 +137,7 @@ export async function follow(notify) {
 }
 
 if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
-  ensure(process.argv.length===3 && ["--install","--check"].includes(process.argv[2]),"mode");
+  ensure(process.argv.length===3 && ["--install","--check","--promote"].includes(process.argv[2]),"mode");
   sync(process.argv[2]).then(()=>console.log("verified")).catch(e=>{
     console.error("核对未通过，勿重放",e.code || e.name,e.stack.split("\n").filter(s=>s.startsWith("    at ")).slice(0,3));
     process.exitCode=1;

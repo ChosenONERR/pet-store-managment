@@ -1,6 +1,6 @@
 // Independent developer preview. Only checked display projections cross this boundary.
 import { readFile, writeFile, mkdir, lstat, readdir } from "node:fs/promises";
-import { join, dirname, resolve } from "node:path";
+import { join, dirname, resolve, basename } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -166,6 +166,19 @@ export async function deployGuestShop(cfg,project,batch,member) {
     policy.start<=Date.now() && Date.now()-policy.start<300000 &&
     project===resolve(here,"../../outputs/xingban_shelf_candidate/guest-"+batch+"/acceptance/server"),
     "验收目标不符");
+  await cli(safePath(wxCli)+" cloud functions deploy --env "+cfg.env+" --project "+safePath(project)+
+    " --paths "+safePath(path)+" --remote-npm-install");
+}
+export async function deployCustomer(cfg,project,name) {
+  check(["shelfCustomer","shelfWish"].includes(name) && /^xingban-pet-[a-z0-9]{17}$/.test(cfg.env) &&
+    dirname(dirname(project))===resolve(here,"../../outputs/xingban_shelf_candidate") &&
+    /^\d{13}-[a-f0-9-]{36}$/.test(basename(dirname(project))) && basename(project)==="server","顾客部署目标异常");
+  const path=join(project,"functions",name);
+  const policy=await json(join(path,"customer.json"));
+  check(policy.env===cfg.env && policy.appid===cfg.appid && policy.access==="customers" &&
+    !("members" in policy),"顾客身份策略不符");
+  const entry=await readFile(join(path,"index.js"),"utf8");
+  check(entry.startsWith(name==="shelfWish"?"// Customer quota: ":"// Customer catalog: "),"顾客构建不符");
   await cli(safePath(wxCli)+" cloud functions deploy --env "+cfg.env+" --project "+safePath(project)+
     " --paths "+safePath(path)+" --remote-npm-install");
 }
