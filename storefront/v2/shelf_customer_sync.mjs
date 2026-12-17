@@ -1,0 +1,119 @@
+// Never retrigger a merchant export. Only mirror a verified private shelf receipt.
+import {readFile,writeFile,readdir,rename} from "node:fs/promises";
+import {join,basename} from "node:path";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import {setTimeout as sleep} from "node:timers/promises";
+import {settings,storageRoot,tcb,deployMember} from "./shelf_private.mjs";
+import {prepare,currentBatch} from "./shelf_customer.mjs";
+import {sha,digest} from "./cloud_catalog.mjs";
+
+const root=fileURLToPath(new URL("../../outputs/xingban_shelf_candidate/",import.meta.url));
+const status=join(root,"active.json");
+const read=async path=>JSON.parse(await readFile(path,"utf8"));
+const ensure=(ok,why)=>{if(!ok)throw Error(why);};
+const fingerprint=source=>sha(source.replaceAll("\r\n","\n").trim());
+
+export function needsSync(previous,info) {
+  ensure(digest(previous.revision) && Number.isSafeInteger(previous.at) && info.at>=previous.at,"rollback");
+  if (info.at===previous.at) ensure(info.revision===previous.revision,"changed revision");
+  return info.at>previous.at;
+}
+
+async function verify(cfg,name,expected) {
+  const fn=await tcb(cfg,"fn detail "+name);
+  ensure(fn.Status==="Active" && fn.Type==="Event" && fn.Handler==="index.main" &&
+    Array.isArray(fn.Triggers) && !fn.Triggers.length && typeof fn.CodeInfo==="string" &&
+    fingerprint(fn.CodeInfo)===expected,"source");
+  const result=await tcb(cfg,"fn invoke "+name);
+  const reply=typeof result.RetMsg==="string"?JSON.parse(result.RetMsg):result.RetMsg;
+  ensure(result.InvokeResult===0 && !result.ErrMsg && reply?.denied===true && Object.keys(reply).length===1,"identity");
+}
+
+// Some IDE builds create an empty sample function on the first call. Never invoke it.
+const sample="8ffe4af1afe0de2c4f7088cb444fdfd80363ea22f31a5a5f1dd5e9cb47e20cca";
+async function isSample(cfg,name) {
+  const fn=await tcb(cfg,"fn detail "+name);
+  return fn.Status==="Active" && fn.Type==="Event" && fn.Handler==="index.main" &&
+    fn.Triggers?.length===0 && fingerprint(fn.CodeInfo)===sample;
+}
+
+export async function sync(mode) {
+  const initial=mode==="--install";
+  ensure(initial || mode==="--check" || mode==="--follow","mode");
+  const cfg=await settings();
+  const {info}=await currentBatch(cfg);
+  const previous=await read(status).catch(e=>{if(e.code!=="ENOENT")throw e;return null;});
+  ensure(initial?!previous:!!previous,"state");
+  if (previous && !needsSync(previous,info) && mode==="--follow") return false;
+  ensure(await storageRoot(cfg)===info.root,"storage");
+  if (mode==="--check") {
+    ensure(!needsSync(previous,info),"batch");
+    for(const name of ["shelfCustomer","shelfWish"]) await verify(cfg,name,previous[name]);
+    return true;
+  }
+  if(initial) {
+    const list=await tcb(cfg,"fn list");
+    const targets=list.Functions.filter(f=>["shelfCustomer","shelfWish"].includes(f.FunctionName));
+    ensure(list.TotalCount===list.Functions.length && !targets.length,"occupied");
+  } else await verify(cfg,"shelfCustomer",previous.shelfCustomer);
+
+  const mark=join(root,"attempt-"+info.at+".json");
+  ensure(!(await readdir(root)).includes(basename(mark)),"unresolved attempt");
+  const pack=await prepare(!initial);
+  ensure(pack.info.at===info.at && pack.info.revision===info.revision,"changed");
+  const project=join(pack.dir,"server");
+  const next={...previous,at:info.at,revision:info.revision,dir:basename(pack.dir)};
+  if(initial)next.phone=next.dir;
+  await writeFile(mark,JSON.stringify({dir:next.dir}),{flag:"wx",flush:true});
+  for(const name of initial?["shelfWish","shelfCustomer"]:["shelfCustomer"]) {
+    const folder=join(project,"functions",name);
+    const keys=[...pack.server.keys()].filter(k=>k.startsWith("functions/"+name+"/"));
+    ensure((await readdir(folder)).length===keys.length,"unexpected files");
+    for(const key of keys)
+      ensure((await readFile(join(project,key))).equals(Buffer.from(pack.server.get(key))),"modified");
+    next[name]=fingerprint(pack.server.get("functions/"+name+"/index.js"));
+    console.log("deploy",name);
+    await deployMember(cfg,project,name);
+    if(initial && await isSample(cfg,name)) {
+      console.log("new empty template",name);
+      await deployMember(cfg,project,name);
+    }
+    await verify(cfg,name,next[name]);
+    console.log("verified",name);
+    await writeFile(join(pack.dir,name+".verified"),next[name],{flag:"wx",flush:true});
+  }
+  await writeFile(status+".next",JSON.stringify(next),{flag:"wx",flush:true});
+  await rename(status+".next",status);
+  console.log("member catalog",info.day,info.cards);
+  return true;
+}
+
+export async function follow(notify) {
+  const file=join(root,"monitor.json");
+  let state=await read(file).catch(e=>{if(e.code!=="ENOENT")throw e;return {};});
+  for(;;) {
+    let failed=false;
+    try { await sync("--follow"); } catch { failed=true; }
+    const now=Date.now(), since=state.since || now;
+    let alerted=!!state.alerted,noticeFailed=false;
+    if(failed!==alerted) {
+      try {
+        await notify(failed?"顾客商品同步未通过，请检查最新批次与云端回执，勿重复部署。":"顾客商品同步已恢复。",
+          "shelf-"+since+(failed?"-problem":"-ok"));
+        alerted=failed;
+      } catch { noticeFailed=true; }
+    }
+    state={at:now,failed,alerted,noticeFailed,since:failed||noticeFailed?since:null};
+    await writeFile(file+".next",JSON.stringify(state),{flush:true});
+    await rename(file+".next",file);
+    await sleep(60000);
+  }
+}
+
+if(process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
+  ensure(process.argv.length===3 && ["--install","--check"].includes(process.argv[2]),"mode");
+  sync(process.argv[2]).then(()=>console.log("verified")).catch(e=>{
+    console.error("核对未通过，勿重放",e.code || e.name,e.stack.split("\n").filter(s=>s.startsWith("    at ")).slice(0,3));
+    process.exitCode=1;
+  });
+}

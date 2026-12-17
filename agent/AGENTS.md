@@ -1,5 +1,9 @@
 # 宠速星本机 Codex Agent
 
+- 2026-12-17 店主已批准预检后首次安装并启动 Petstar-CloudBase-Wishes。除心愿补送，同时以独立循环限成员跟进原商品任务已核验的成功批次；不得重放旧队列或修改已有任务。
+
+- 2026-12-17 顾客心愿沿用原表、固定店主私信和本机授权；私有云暂存，Windows 登录后串行补送。configure_shelf_wishes.ps1 默认仅预检，显式 -Install 才允许首次注册独立任务（另需店主确认）；不修改已有任务、密钥或财务配置。run_shelf_wishes.vbs 仅隐藏启动 v2/shelf_wish_queue.mjs --watch，不读取旧试验队列。
+
 - 2026-12-16 店主授权 Petstar-CloudBase-Shelf 随当前用户登录后 45 秒自动启动。configure_shelf_private.ps1 仅预检或显式 -Install 首次注册，run_shelf_private.vbs 隐藏启动本工作树的私测 --watch。仅用原登录态，不记录凭据、不覆盖现有任务，不重提美团导出。
 
 - 2026-12-15 追加：店主授权 Petstar-Storefront-Bridge 在其 Windows 登录后自动运行，独立于原导出和日结。run_store_bridge.vbs 隐藏运行只同步商品的 --catalog-watch，configure_store_bridge.ps1 仅注册该名称、不覆盖已有任务。允许同步故障与恢复私信，不读写心愿、不留凭据。

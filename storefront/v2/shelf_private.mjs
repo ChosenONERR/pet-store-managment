@@ -144,6 +144,16 @@ async function cli(command) {
   }).catch(()=>{ throw Error("云工具执行失败，请检查授权及网络"); });
   return result.stdout;
 }
+export async function deployMember(cfg,project,name) {
+  check(["shelfCustomer","shelfWish"].includes(name) && /^xingban-pet-[a-z0-9]{17}$/.test(cfg.env),"候选目标异常");
+  const path=join(project,"functions",name);
+  const policy=await json(join(path,"customer.json"));
+  check(policy.env===cfg.env && policy.appid===cfg.appid && policy.access==="members" &&
+    policy.members?.length===1 && policy.members[0]===cfg.member,"未限定已核验成员");
+  await cli(safePath(wxCli)+" cloud functions deploy --env "+cfg.env+" --project "+safePath(project)+
+    " --paths "+safePath(path)+" --remote-npm-install");
+}
+
 export async function tcb(cfg,args) {
   const text=await cli("npm.cmd exec --offline --yes --package=@cloudbase/cli@3.10.1 -- tcb "+
     args+" --env-id "+cfg.env+" --json");

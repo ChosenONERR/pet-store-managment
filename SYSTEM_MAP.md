@@ -1,5 +1,26 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-17 心愿转交任务运行环境修复
+
+- `Petstar-CloudBase-Wishes` 登录启动及手动重启均走 `storefront/v2/shelf_wish_queue.mjs --watch`。与 `--check` 共用 PowerShell 7 预检：优先系统安装，其次当前用户或本机 D 盘的已有运行时。仅调整任务进程搜索路径，不修改 Windows 配置、经营端源码或计划任务定义。不可用时保留云端队列并通知店主，恢复后重新核对。
+- 仍由原经营端按编号去重，写「顾客心愿」、发送固定店主私信、回读状态并确认云端回执；不手工重放或改账，不记录客户留言。`storefront/v2/shelf_customer.test.mjs` 使用模拟运行时与模拟队列验证，无真实投递。
+- 15:46 重启现有任务后，已自动补送当日 15:34:42 真机心愿，原表唯一记录、公式校验、私信及云端回执均核验通过。下次 Windows 登录自启仍待实际复核。
+- 本轮交接见 `design/mini_store_tasks.md`：实际手机包 5 页、mini/ 下 28 个文件与构建及核准联系方式一致。非店主访问仅在本地模拟，尚未增加测试身份。
+
+## 2026-12-17 指定成员云端部署与心愿自动补送（覆盖下方候选阶段限制）
+
+- 仅绑定的星伴环境、店主微信，已部署 shelfCustomer/shelfWish，事件入口均已核对源码、无触发器、无微信身份拒绝；存储仅管理员可读写。shelf_customer.mjs 复核原有门店联系方式并仅复制到手机项目，按店主确认后续可继续用于顾客版。首页、分类及详情不显示库存时间；购物车全选上方取同次 quote 的服务器更新时间，空车、核价失败不冒用本机时间。手机工程取 outputs/xingban_shelf_candidate/active.json 的 phone 所指批次下 phone/，仅开发者工具 preview。禁止上传含 server 的上级目录、进 Git、公开或提审。
+- 入口 storefront/v2/shelf_customer_sync.mjs --check 只读核对；--install 仅首次授权部署，已执行，不可盲目重跑。shelf_private.mjs 的 deployMember 限定目标、成员与微信 CLI；新建默认模板只在指纹完全一致时补传，验收前不提交留言。按批保存 attempt-<批次时间>.json、源码摘要和 active.json；异常有尝试标记须人工核对。--follow 为内部循环，60 秒检查一次已验收的原私测成功回执，仅新批次复核存储、图集、清单及旧入口后更新 shelfCustomer，禁止倒退、重导美团、改原任务、覆盖其他函数或扩权。monitor.json 留无正文状态。
+- 已安装并启动 Petstar-CloudBase-Wishes，当前用户 Windows 登录后延迟 45 秒，经 run_shelf_wishes.vbs 启动 shelf_wish_queue.mjs --watch，商品跟随与心愿补送并行。新队列为空时已验证运行状态，不重放历史。电脑离线时只在云端暂存，依赖本机 CloudBase、飞书登录和经营端版本一致才补送；授权失效需恢复登录。异常或恢复发固定店主，提醒失败留状态。尚需微信真机新提交、下一真实新批次和下次 Windows 登录复核。
+
+## 2026-12-17 上线准备 · 仅本地候选，未启用
+
+- 店主选择云端先存，电脑登录后补送原「顾客心愿」及固定店主私信，不迁移财务工作簿或飞书授权。node storefront/v2/shelf_customer.mjs --prepare 只读当前已核准的版 3 私测回执、清单和图片索引，30 小时外停止。生成 outputs/xingban_shelf_candidate/<时间戳-随机串>/phone/ 与 server/，默认限店主、不带私人名片，保留库存时间，移除内测和调试文案。不得将 server/ 或整个目录作为手机项目上传。未替换原商品同步；顾客商品入口尚未接入后续自动换批，启用前须核对最新批次。
+- shelf_caller.cjs 用微信调用上下文和 SDK 双核验，准入模式来自服务端包；shelf_customer.cjs 复用 shelf_reader.mjs，仅列表、详情、报价和已核图签名，存储仍需仅管理员读写。members 只允许指定身份摘要，customers 是待确认对客模式，只在本机模拟测试，客户端参数不能切换。禁止匿名、HTTP 入口、订单库存写入、前端持有服务端清单或飞书配置。
+- shelf_customer_wish.js 连接独立事件函数 shelfWish；shelf_wish_queue.cjs 使用 need_guard 校验，私有存储 shelfWishes/v1/incoming/ 暂存按提交者、请求号和内容生成的编号、请求摘要、时间和正文；仅本人可查对应 confirmed/ 回执，不返回正文、列表或原始身份。暂存不代表飞书双送。无自动删除，保留期限和公开前防滥用策略待确认。
+- node storefront/v2/shelf_wish_queue.mjs --check 仅在新函数部署后核验来源、无触发器、无身份拒绝、私有权限以及 D 盘经营端代码一致性；--watch 真实投递仅在另行授权后运行。agent/configure_shelf_wishes.ps1 无参数本地预检，-Install 额外检查云端并首次注册 Petstar-CloudBase-Wishes；agent/run_shelf_wishes.vbs 登录后隐藏启动。每轮结束后正常等 20 秒，异常等 60 秒；每 5 分钟重新检查。通过原 store_bridge.deliverOnce、wish_sheet.ps1 事务和公式校验、固定机器人私信及本机去重回执确认；回执不明不得盲发。异常和恢复经 notify_storefront_owner 发送，outputs/xingban_shelf_wish_queue/ 仅保存无正文状态和回执。不得读旧试验队列、改密钥、调度、计费、公开或盲目重放。
+- 验证：node --test storefront/v2/shelf*.test.mjs storefront/v2/mini.test.mjs storefront/v2/store_bridge.test.mjs agent/wish_receiver.test.mjs；shelf_customer.test.mjs 模拟多身份、积压补送、越权、重试和告警。新云函数部署、任务安装、非店主真机、真实持续双送、提审发布均未执行。
+
 ## 2026-12-17 新版心愿单 · 第二次独立真机验收
 
 - 店主授权更新 xingban-pet 的 shelfWishTrial 和单条真机预览。storefront/miniprogram/pages/wish.js 示例改为「例如：能进些无香、好铲的豆腐猫砂吗？我想要XX品牌的猫粮/狗粮」，mini.test.mjs 核对原文；shelf_build.mjs 仅维持旧只读包的字节校验。默认货架不切换。
