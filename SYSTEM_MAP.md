@@ -1,5 +1,14 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-17 小程序门口查价物料定稿
+
+- design/petstar-print/README.md 登记 price-poster、price-sign、price-label 三套无实际码的 PDF 校样及同源 PNG。门口引流海报文案更新为「主粮零食·猫砂·玩具·清洁」「600+ 款宠物用品，手机随心逛」。下述本地 HTML 与插画仅用于排版，使用浏览器按尺寸输出后逐页渲染核对，不提交本机预览包。正式发布后再换码、核对款数和实地试扫，不改小程序或自动同步，不发真实心愿。
+
+## 2026-12-17 稳定版之后 · 心愿接收联调与门口引流初稿
+
+- 稳定版 34c5ad7。storefront/v2/shelf_wish_candidate.mjs 的 wishCandidate 只在显式构建时组合五页私测前端与固定 HTTPS 心愿入口，不受扫码参数控制；常规预览及 --watch 仍只读。仅手动提交编号和文本给 /api/wishes，不带账号、商品库或购物车。202 表示排队，200 须核实同编号保存和通知均完成。store_bridge.test.mjs 使用本机回环服务、临时合成队列与替身验证，禁止改成真实写表或私信。正式域名、访问保护、授权和真实送达待单独验收，不改部署。
+- outputs/petstar_price_20261217/ 仅作门口物料本地校样，mascot.png 为参考原标制作的独立插画，index.html 为海报、异形扫码牌、货架贴模板，英文短名 PNG 为预览，prompt.txt 登记插画提示。未定稿，不入正式印刷目录，不自动清理。不含实际码、不对外发布；待正式上线放码并在门店试扫。
+
 ## 2026-12-17 星伴私测版 3 · 商标下圆角
 
 - storefront/miniprogram/app.wxss 与已核对同源的 outputs/xingban_shelf_logo/mini/app.wxss 同步修改 .brand-logo：五页共用顶栏显示时仅下方两角 8px 圆角，沿用原 PNG、色值与布局。shelf_private.mjs --mini 2026-12-17 回读核对；不改变自动任务、云端准入、心愿提交状态或其他交互，不提审、不发布。

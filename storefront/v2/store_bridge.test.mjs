@@ -10,6 +10,7 @@ import { inbox } from "./cloud_wishes.mjs";
 import { service } from "./cloud_service.mjs";
 import { tick, deliverOnce, notice, recordNotice } from "./store_bridge.mjs";
 import { storeSource } from "./store_source.mjs";
+import { wishCandidate } from "./shelf_wish_candidate.mjs";
 import { createRequire } from "node:module";
 const at = Date.parse("2026-12-14T05:00:00Z"), day = "2026-12-14";
 const id = "p-" + "5".repeat(39);
@@ -171,6 +172,69 @@ test("心愿先排队、重试不重复通知、跨进程保留、回执后不�
   assert.equal((await submit(message)).status,200);
   assert.equal((await submit({...message,text:"换内容"})).status,503);
   assert.ok(!(await readFile(join(root,"wishes",message.id+".json"),"utf8")).includes(message.text));
+});
+
+test("五页心愿候选：断网重试沿用编号，核对双送回执，扫码参数不能改写目标",async t=>{
+  const {root,base,cloud}=await setup(t);
+  const cfg={appid:"wx"+"c".repeat(16),env:"xingban-pet-"+"b".repeat(17)};
+  const origin="https://store.example.invalid";
+  for(const bad of [undefined,"http://store.example.invalid",origin+"/path",origin+"?q=1",origin+"@other.invalid"])
+    await assert.rejects(wishCandidate(cfg,bad), /HTTPS/);
+  const files=await wishCandidate(cfg,origin);
+  const requests=[];
+  let responseOverride;
+  const wx={showToast(){}, async request(opts){
+    requests.push(opts);
+    try {
+      const r=await fetch(base+"/api/wishes",{method:opts.method,headers:opts.header,body:JSON.stringify(opts.data)});
+      const data=await r.json();
+      if(requests.length===1) return opts.fail(Error("回执丢失"));
+      opts.success(responseOverride || {statusCode:r.status,data});
+    } catch(err) { opts.fail(err); }
+  }};
+  const mod={exports:{}};
+  new Function("module","wx",files.get("mini/source.js"))(mod,wx);
+  const source=mod.exports.selectSource({origin:"https://other.invalid"});
+  let page;
+  const require=createRequire(new URL("../miniprogram/pages/wish.js",import.meta.url));
+  new Function("require","wx","getApp","Page",files.get("mini/pages/wish.js"))(
+    require,wx,()=>({source}),p=>{page={...p,setData(values){Object.assign(this.data,values)}};});
+  page.edit({detail:{value:"test@example.invalid"}});
+  await page.save();
+  assert.equal(requests.length,0);
+  const text="希望补货小包装无香猫砂";
+  page.edit({detail:{value:text}});
+  await Promise.all([page.save(),page.save()]);
+  assert.equal(requests.length,1);
+  assert.equal(page.data.wish,text);
+  const entry=requests[0].data;
+  assert.deepEqual(Object.keys(entry).sort(),["id","text"]);
+  assert.equal(entry.text,text);
+  responseOverride={statusCode:200,data:{...entry,queued:true,saved:true,notified:true}};
+  await page.save();
+  assert.equal(page.data.wish,text);
+  responseOverride=null;
+  await page.save();
+  assert.match(page.data.hint,/正在转交/);
+  assert.equal(page.data.wish,"");
+  const {pending}=await cloud.poll();
+  assert.equal(pending.length,1);
+  assert.equal(pending[0].id,entry.id);
+  let writes=0, notices=0;
+  const deliver=row=>deliverOnce(row,root,async action=>{
+    if(action==="-Append"){writes++;return {status:"待发送"};}
+    return {status:"已发送"};
+  },async()=>{notices++;});
+  const options={cloud,deliver,now:at,local:async()=>{throw Error()},daily:async()=>null};
+  await tick(options);
+  const result=await source.submitWish(entry);
+  assert.deepEqual(result,{id:entry.id,queued:false,saved:true,notified:true});
+  await tick(options);
+  assert.deepEqual([writes,notices],[1,1]);
+  for(const req of requests){
+    assert.equal(req.url,origin+"/api/wishes");
+    assert.equal(req.data.id,entry.id);
+  }
 });
 
 test("手机接口构建：读取版本化图片、更新时分与心愿入队，不把排队当私信成功",async t=>{
