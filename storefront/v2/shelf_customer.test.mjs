@@ -8,6 +8,7 @@ import {sha,checkManifest} from "./cloud_catalog.mjs";
 import queue from "./shelf_wish_queue.cjs";
 import {drain,health,prepareShell} from "./shelf_wish_queue.mjs";
 import {needsSync} from "./shelf_customer_sync.mjs";
+import {restrictedRoutes} from "./shelf_review.mjs";
 import basket from "../miniprogram/basket.js";
 
 test("只跟随更新的批次；已处理批次、倒退和同时间不同价格清单不重发",()=>{
@@ -20,6 +21,19 @@ test("只跟随更新的批次；已处理批次、倒退和同时间不同价�
 
 const appid="wx"+"a".repeat(16),env="xingban-pet-"+"b".repeat(17);
 const cfg={appid,env,bucket:"cloud://"+env+".example",access:"customers"};
+test("提审预检：两条入口独立核对，不能把受限心愿或未知配置当作对客通过",()=>{
+  const owner={appid,env,member:sha("owner")};
+  const locked={appid,env,access:"members",members:[owner.member]};
+  const routes={shelfCustomer:locked,shelfWish:locked};
+  assert.deepEqual(restrictedRoutes(owner,routes),["shelfCustomer","shelfWish"]);
+  routes.shelfCustomer=cfg;
+  assert.deepEqual(restrictedRoutes(owner,routes),["shelfWish"]);
+  routes.shelfWish=cfg;
+  assert.deepEqual(restrictedRoutes(owner,routes),[]);
+  for(const invalid of [undefined,{...cfg,env:"other"},{...cfg,access:"unknown"},
+    {...cfg,members:[]},{...locked,members:[sha("guest")]}])
+    assert.throws(()=>restrictedRoutes(owner,{...routes,shelfWish:invalid}));
+});
 const user=id=>({environment:{WX_APPID:appid,WX_OPENID:id}});
 const fakeCloud=id=>({
   getWXContext:()=>({APPID:appid,OPENID:id,ENV:env}),

@@ -144,6 +144,31 @@ async function cli(command) {
   }).catch(()=>{ throw Error("云工具执行失败，请检查授权及网络"); });
   return result.stdout;
 }
+export async function deployRegistration(cfg,project) {
+  const path=join(project,"functions","shelfGuest");
+  const policy=await json(join(path,"guest.json"));
+  check(/^xingban-pet-[a-z0-9]{17}$/.test(cfg.env) && policy.env===cfg.env &&
+    policy.appid===cfg.appid && policy.owner===cfg.member && digest(policy.owner) &&
+    /^[a-f0-9]{32}$/.test(policy.batch) && Number.isSafeInteger(policy.start) &&
+    policy.start<=Date.now() && Date.now()-policy.start<7200000 &&
+    resolve(project)===resolve(here,"../../outputs/xingban_shelf_candidate/guest-"+policy.batch+"/server"),
+    "测试登记目标不符");
+  await cli(safePath(wxCli)+" cloud functions deploy --env "+cfg.env+" --project "+safePath(project)+
+    " --paths "+safePath(path)+" --remote-npm-install");
+}
+export async function deployGuestShop(cfg,project,batch,member) {
+  const path=join(project,"functions","shelfGuest");
+  const policy=await json(join(path,"customer.json"));
+  check(/^[a-f0-9]{32}$/.test(batch) && /^xingban-pet-[a-z0-9]{17}$/.test(cfg.env) &&
+    policy.env===cfg.env && policy.appid===cfg.appid && policy.access==="members" &&
+    Array.isArray(policy.members) && policy.members.length===1 && policy.members[0]===member &&
+    digest(member) && member!==cfg.member && Number.isSafeInteger(policy.start) &&
+    policy.start<=Date.now() && Date.now()-policy.start<300000 &&
+    project===resolve(here,"../../outputs/xingban_shelf_candidate/guest-"+batch+"/acceptance/server"),
+    "验收目标不符");
+  await cli(safePath(wxCli)+" cloud functions deploy --env "+cfg.env+" --project "+safePath(project)+
+    " --paths "+safePath(path)+" --remote-npm-install");
+}
 export async function deployMember(cfg,project,name) {
   check(["shelfCustomer","shelfWish"].includes(name) && /^xingban-pet-[a-z0-9]{17}$/.test(cfg.env),"候选目标异常");
   const path=join(project,"functions",name);
