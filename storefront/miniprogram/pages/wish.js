@@ -4,7 +4,7 @@ const contact = require("../contact");
 Page({
   ...contact.methods,
   data: { owner: contact.owner, hasContact: contact.available, contactOpen: false, wish: "", hint: "", sending: false, connected: false,
-    example: "例如：\n想买 XX 品牌的猫粮，店里能进货吗？\n最近有折扣活动吗？能送货上门吗？\n能进些颗粒状的豆腐猫砂吗？木薯砂或膨润土猫砂也行，希望结团紧实、好铲。" },
+    example: "例如：能进些无香、好铲的豆腐猫砂吗？我想要XX品牌的猫粮/狗粮" },
   onShow() {
     const app = getApp();
     app.syncPage(this, "pages/wish");
@@ -38,23 +38,78 @@ Page({
         Array.from({ length: 20 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
       this.request = { id: "wish-" + id, text: wish };
     }
-    this.setData({ sending: true, hint: "" });
-    try {
-      const result = await source.submitWish(this.request);
-      if (result?.id === this.request.id && result.queued === true && !result.saved && !result.notified) {
+    const request = this.request;
+    const visible = () => (!getApp().activeTab || getApp().activeTab === "pages/wish") && !this.data.contactOpen;
+    const notice = (title, content, contactOwner = false) => {
+      this.setData({ hint: title + "。" + content });
+      if (!visible()) return;
+      const offer = contactOwner && this.data.hasContact;
+      wx.showModal?.({
+        title, content, showCancel: !!offer, cancelText: "稍后再说",
+        confirmText: offer ? "联系店主" : "知道了",
+        success: ({confirm}) => { if (offer && confirm) this.openContact(); }
+      });
+    };
+    const delivered = () => notice("已转交店主", "谢谢你的建议，店主会认真查看。");
+    const unconfirmed = () => notice("暂未确认送达", "内容已保留，请先别重复提交。着急的话，可以直接联系店主。", true);
+    wx.hideKeyboard?.();
+    this.setData({ sending: true, hint: "正在提交心愿…" });
+    let timer;
+    // Keep the request alive on a slow network, but stop blocking the page.
+    if (this.pendingWish === request) {
+      this.setData({ sending:false });
+      unconfirmed();
+      return;
+    }
+    const pending = Promise.resolve().then(() => source.submitWish(request));
+    const handle = result => {
+      if (request !== this.request || this.data.wish.trim() !== request.text) return;
+      if (result?.id !== request.id) throw Error();
+      if (result.rejected === true) {
+        notice("心愿未提交", "内容已保留，请直接联系店主。", true);
+        return;
+      }
+      if (result.queued === true && result.saved === false && result.notified === false) {
         this.request = null;
-        this.setData({ wish:"", hint:"心愿已收到，正在转交店主，无需重复提交。" });
+        this.setData({ wish:"" });
+        notice("心愿已收到", "正在转交店主，无需重复提交。");
+        source.watchWish?.(result, status => {
+          if (this.request || this.data.wish || status?.id !== request.id) return;
+          if (status.saved === true && status.notified === true && status.queued === false) delivered();
+          else if (status.failed === true || status.pending === true)
+            notice("暂未确认转交", "心愿已保存，无需重复提交。如需帮助，请直接联系店主。", true);
+        });
         return;
       }
-      if (result?.id !== this.request.id || !result.saved) throw Error();
-      if (!result.notified) {
-        this.setData({ hint: "留言已记录，店主提醒尚未确认。再次提交可重试提醒。" });
+      if (result.queued || result.saved !== true) throw Error();
+      if (result.notified !== true) {
+        notice("心愿已记录", "还没确认通知到店主。着急的话，可以直接联系店主。", true);
         return;
       }
-      this.setData({ wish: "", hint: "收到啦！感谢您的建议，店主会认真查看的。" });
+      this.setData({ wish: "" });
       this.request = null;
+      delivered();
+    };
+    try {
+      const timeout = Symbol();
+      const result = await Promise.race([pending, new Promise(resolve => {
+        timer = setTimeout(() => resolve(timeout), 6000);
+      })]);
+      if (result === timeout) {
+        unconfirmed();
+        this.pendingWish = request;
+        pending.then(handle).catch(() => {
+          if (request === this.request && this.data.wish.trim() === request.text)
+            this.setData({hint:"暂未确认送达，内容已保留。请直接联系店主。"});
+        }).finally(() => {
+          if (this.pendingWish === request) this.pendingWish = null;
+        });
+      } else handle(result);
     } catch {
-      this.setData({ hint: "尚未确认送达，内容已保留，请稍后重试。" });
-    } finally { this.setData({ sending: false }); }
+      unconfirmed();
+    } finally {
+      clearTimeout(timer);
+      this.setData({ sending: false });
+    }
   }
 });

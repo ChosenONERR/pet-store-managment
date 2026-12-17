@@ -1,5 +1,21 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-17 新版心愿单 · 第二次独立真机验收
+
+- 店主授权更新 xingban-pet 的 shelfWishTrial 和单条真机预览。storefront/miniprogram/pages/wish.js 示例改为「例如：能进些无香、好铲的豆腐猫砂吗？我想要XX品牌的猫粮/狗粮」，mini.test.mjs 核对原文；shelf_build.mjs 仅维持旧只读包的字节校验。默认货架不切换。
+- 仅显式授权后运行 node storefront/v2/shelf_wish_prepare.mjs --next：核对上一批 delivery.lock 对应的经营端私信确认、绑定身份、线上入口与无触发器、私有存储权限。生成独立一小时批次，仅部署该批 server/functions/shelfWishTrial/，核验后单独启动 --await-one，再用微信工具 preview 该批 phone/。本机预览入口只留在 Git 忽略区 outputs/xingban_shelf_wish/ 下，与手机包隔离。第二批已完成：店主手机提交，顾客心愿第 5 行编号与内容各唯一、公式正常，私信回执及店主实收均确认，单次接收程序已退出。限时入口不等同于持续服务，未验证手机端最终弹窗。禁止重放旧批、自动续开、发布、改计费或提交私有文件。
+
+## 2026-12-17 手机心愿补送及提交反馈（独立包，未公开发布）
+
+- 本次手机提交已在私有存储中核实。原接收器拒绝 CloudBase 返回的 storage.tcloudbase.com 下属节点，12:28 在加锁写表前停止。shelf_wish_receive.mjs 仅接受绑定 CLI 返回的 HTTPS 下载地址，新增单层节点和精确对象路径校验，禁止重定向，回读验证摘要。原批次只补送一次；顾客心愿第 4 行同编号同内容唯一、公式正常、固定店主私信已实收。禁止重放。店主截图显示小程序备案已完成，不代表审核发布或开放访问。
+- 下次独立验收版本（未更新已扫码旧包）：storefront/miniprogram/pages/wish.js 精简示例，提交即反馈，6 秒未确认释放等待、保留内容，区分排队、双回执成功和失败，沿用联系店主入口。v2/shelf_build.mjs 保留冻结只读包的原示例和文件校验，不影响商品任务。v2/shelf_wish_phone.mjs 与 shelf_wish_trial.cjs 增加限次状态查询，仅当前批次的已授权店主可查。v2/shelf_wish_receive.mjs 将等待间隔改为 10 秒，阶段报错不记原文；仅锁定本条后在批次 receipt/ 及私有 shelfWishReceipts/<批次>/ 写入编号、批次、结果，不含正文；仅表格与私信均核实才写成功。不得因手机回执失败重发。另行确认新验收批次和更新函数，勿复用旧码。验证入口：mini.test.mjs、shelf_wish_trial.test.mjs、shelf*.test.mjs、store_bridge.test.mjs、agent/wish_receiver.test.mjs。
+
+## 2026-12-17 顾客心愿 · 单次手机私测（覆盖上轮只读限制，仅限独立包）
+
+- 手动入口 node storefront/v2/shelf_wish_prepare.mjs。shelf_private.mjs 仅导出既有项目、CLI、私有存储检查；shelf_wish_phone.mjs 从原五页包生成独立 phone/，仅接通心愿页，绑定单批次。outputs/xingban_shelf_wish/<批次>/server/functions/shelfWishTrial/ 与 phone/ 隔离；前者仅供微信函数部署，后者只作店主微信 preview，禁止提交、整体上传、自动清理或发布。非首次部署须核实现有函数，不得盲目重跑。
+- shelf_wish_trial.cjs：独立事件函数，wx-server-sdk、原 need_guard、请求身份和店主摘要双核验。仅接收指定批次一小时内的手动心愿，不返回正文；写仅管理员可读写的云存储 shelfWishTrial/<批次>/ 下按内容去重的编号、时间和正文。到期拒收，非自动删除；验收后另确认清理。不得接 HTTP、触发器或改变商品、授权、计费。部署后须核对真实入口、触发器、无身份拒绝，不能只依据 CLI 成功。
+- 电脑端 node storefront/v2/shelf_wish_receive.mjs --check <批次> 只读；--await-one <批次> 限时每轮间隔 10 秒等待当前白名单手机主动提交的一条，收到后投递即停，超时退出；若等待已结束且确认未投递，才可人工 --deliver <批次>，限一条，核对签名下载路径、内容摘要与时间，在本机内存转交原经营项目 store_bridge.deliverOnce，使用 agent/state 原去重回执。只写顾客心愿、固定店主私信及上文所述验收回执；本机 delivery.lock 仅记指纹，异常必须核验，不自动重放。验收需另核对飞书表和店主实收；不得运行旧队列、常驻接收或改计划任务。离线测试 shelf_wish_trial.test.mjs、store_bridge.test.mjs、shelf_private.test.mjs、agent/wish_receiver.test.mjs。
+
 ## 2026-12-17 顾客心愿 · 后台真实双送单次验收
 
 - 仅限店主本次明确授权的一条真实心愿，已核对绑定店主、工作簿和重复记录，经 storefront/v2/store_bridge.mjs 的 deliverOnce、agent/wish_receiver.mjs、agent/wish_sheet.ps1 和固定店主私信入口完成写表及通知。已核验「顾客心愿」同编号、同内容唯一、状态已发送、公式通过，私信回执已确认。正文和身份不登记入库。不得据此重复发送或开启常驻接收。

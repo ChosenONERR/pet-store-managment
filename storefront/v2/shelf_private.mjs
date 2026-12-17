@@ -60,7 +60,7 @@ async function loadCandidate() {
   const {candidate} = await import(pathToFileURL(join(site,"storefront/v2/store_bridge.mjs")));
   return candidate(join(site,"outputs/customer_storefront_preview"),state);
 }
-async function settings() {
+export async function settings() {
   const cfg = await json(join(old,"functions/shelfTrial/trial.json"));
   const probe = await json(join(old,"probe/shelfTrial/trial.json"));
   check(cfg.appid===(await json(join(old,"project.config.json"))).appid && cfg.appid===probe.appid &&
@@ -144,7 +144,7 @@ async function cli(command) {
   }).catch(()=>{ throw Error("云工具执行失败，请检查授权及网络"); });
   return result.stdout;
 }
-async function tcb(cfg,args) {
+export async function tcb(cfg,args) {
   const text=await cli("npm.cmd exec --offline --yes --package=@cloudbase/cli@3.10.1 -- tcb "+
     args+" --env-id "+cfg.env+" --json");
   let result;
@@ -167,7 +167,7 @@ export function privateAccess(value) {
   return !!rules && Object.keys(rules).sort().join("|")==="read|write" &&
     [rules.read,rules.write].every(flag=>flag===false || flag==="false");
 }
-async function storageRoot(cfg) {
+export async function storageRoot(cfg) {
   const env=await tcb(cfg,"env detail");
   const detail=env.EnvInfo ?? env.envInfo ?? env;
   const stores=detail.Storages ?? detail.storages;

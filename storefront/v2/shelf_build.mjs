@@ -34,6 +34,8 @@ export async function build({ appid, env } = {}) {
   change("pages/wish.wxml", "不用留姓名和联系方式。留言会保存在店铺内部表格，并私信通知店主。",
     "这是模拟预览，填写的内容不会发给店主。");
   change("pages/wish.js", "!!app.source.submitWish", "false");
+  // The catalog watcher compares its frozen read-only preview byte for byte.
+  if (cloud) change("pages/wish.js", "例如：能进些无香、好铲的豆腐猫砂吗？我想要XX品牌的猫粮/狗粮", "例如：\\n想买 XX 品牌的猫粮，店里能进货吗？\\n最近有折扣活动吗？能送货上门吗？\\n能进些颗粒状的豆腐猫砂吗？木薯砂或膨润土猫砂也行，希望结团紧实、好铲。");
   change("pages/wish.js", /    const \{ source \} = getApp\(\);[^]*?(?=\n  \}\s*\}\);)/,
     '    this.setData({ hint: "当前为只读预览，留言还没有发出。" });');
   change("pages/home.wxml", /  <view class="preview-status" wx:if=[^]*?(?=  <view class="connection")/,
