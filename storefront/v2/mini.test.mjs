@@ -102,14 +102,16 @@ test("模拟货号搜索、五条翻页和购物车按分计价，未知价格�
   assert.equal(basket.cart({ [ids[0]]: 8 }).count, 0);
 });
 
-test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async () => {
+test("模拟原生五页：跳转、加减、重读、缺货与心愿单", async () => {
   let app, page, stored, route;
   const cache = new Map();
   globalThis.App = options => { app = options; };
   globalThis.Page = options => { page = { ...options, setData(patch) {
     for (const [key, value] of Object.entries(patch)) {
-      const match = key.match(/^(items|hot)\[(\d+)\]$/);
-      if (match) this.data[match[1]][match[2]] = value;
+      const match = key.match(/^(items|hot|lines)\[(\d+)\]$/);
+      const check = key.match(/^lines\[(\d+)\]\.checkedItem$/);
+      if (check) this.data.lines[check[1]].checkedItem=value;
+      else if (match) this.data[match[1]][match[2]] = value;
       else if (key === "detail.images") this.data.detail.images = value;
       else this.data[key] = value;
     }
@@ -126,6 +128,7 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     const config = require("../miniprogram/app.json");
     require("../miniprogram/app.js");
     app.onLaunch();
+    assert.deepEqual(app.searchTags(),["猫粮","狗粮","窝","笼子","猫砂","猫条","罐头","尿垫","冻干"]);
     const pages = config.pages.map(name => {
       const layout = readFileSync(new URL("../miniprogram/" + name + ".wxml", import.meta.url), "utf8");
       require("../miniprogram/" + name + ".js");
@@ -134,6 +137,20 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     });
     const [home, catalog, cart, wish] = pages;
     assert.equal(config.window.navigationBarTitleText, "宠速星宠物用品店");
+    for (const tab of pages) {
+      tab.updateHeader();
+      assert.equal(tab.data.nav.height,68);
+    }
+    wx.getWindowInfo = () => ({windowWidth:320,statusBarHeight:36});
+    wx.getMenuButtonBoundingClientRect = () => ({top:42,height:32,left:218});
+    for (const tab of pages) {
+      tab.onResize();
+      const nav=tab.data.nav;
+      assert.equal(nav.name,config.window.navigationBarTitleText);
+      assert.equal(nav.height,80);
+      assert.equal(nav.right,112);
+      assert.ok(nav.font * nav.name.length + 20 + nav.logo <= 320 - nav.right);
+    }
     let pin, modal, copiedAddress;
     wx.openLocation = options => { pin = options; };
     wx.showModal = options => { modal = options; };
@@ -222,6 +239,11 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     assert.equal(cart.data.total, "18.00");
     app.source = demoSource;
     await cart.change(click({ id, by: -1 }));
+    assert.equal(cart.data.count,1);
+    modal.success({confirm:false}); modal.complete();
+    assert.equal(cart.data.count,1);
+    cart.change(click({id,by:-1}));
+    modal.success({confirm:true}); modal.complete();
     assert.equal(cart.data.count, 0);
     const original = app.source;
     app.source = { detail: async () => ({ ...sample.find(id), minimum:10, quantity:11, originalPrice:0.8, discountPrice:null }) };
@@ -234,6 +256,7 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     await cart.change(click({id, by:-1}));
     assert.equal(cart.data.total, "8.00");
     await cart.change(click({id, by:-1}));
+    modal.success({confirm:true}); modal.complete();
     assert.equal(cart.data.count, 0);
     app.source = original;
     await catalog.search({ detail: { value: "测试心愿" } });
@@ -379,6 +402,118 @@ test("模拟原生四页：跳转、加减、重读、缺货与心愿单", async
     app.lines = { [id]: 100 };
     app.badge();
     assert.equal(dock.badge, "99+");
+    home.openGuide();
+    assert.equal(route,"/pages/guide");
+    pages[4].onShow();
+    assert.equal(dock.selected,"pages/guide");
+    assert.equal(app.searchTags()[0],"测试心愿");
+    for (const word of ["a","b","c","d","e","a"]) app.searchTags(word);
+    app.onLaunch();
+    assert.deepEqual(app.searchTags().slice(0,5),["a","e","d","c","b"]);
+    assert(!app.sheetOpen);
+    const p = { ...sample.find(id), stockOnly:true, quantity:5, thumb:"https://example.invalid/pic" };
+    let price=1.99, clipboardText="", calls=0;
+    const quote = async () => {
+      calls++;
+      return new Map([[id,{...p,discountPrice:price}]]);
+    };
+    wx.setClipboardData = o => { clipboardText=o.data; };
+    app.lines = {[id]:1};
+    app.source = { local:true, quote };
+    await cart.onShow();
+    let limitMessage;
+    wx.showToast = ({title})=>{limitMessage=title;};
+    for(const by of [1,1,1,1,1]) cart.change(click({id,by}));
+    assert.match(limitMessage,/库存不足/);
+    assert.equal(app.lines[id],5);
+    for(const by of [-1,-1]) cart.change(click({id,by}));
+    assert.equal(calls,1);
+    assert.equal(cart.data.lines[0].photo,p.thumb);
+    assert.equal(cart.data.total,"5.97");
+    assert.equal(cart.data.checking,false);
+    cart.group();
+    assert.equal(cart.data.total,"5.97");
+    price=2.01;
+    await cart.copy();
+    assert.equal(clipboardText,"");
+    assert.equal(cart.data.total,"6.03");
+    await cart.copy();
+    assert.match(clipboardText,/6\.03/);
+    assert(!JSON.stringify(app.snapshots).includes("https://"));
+    let finishQuote;
+    app.source.quote=()=>new Promise(resolve=>{ finishQuote=resolve; });
+    const pendingQuote=cart.reload();
+    cart.change(click({id,by:-1}));
+    finishQuote(new Map([[id,{...p,discountPrice:1}]]));
+    await pendingQuote;
+    assert.equal(cart.data.total,"4.02");
+    clipboardText="";
+    app.source.quote=async()=>{throw Error("offline");};
+    await cart.copy();
+    assert.equal(clipboardText,"");
+    assert.equal(cart.data.pending,1);
+    app.source.quote=quote;
+    await cart.reload();
+    const rows = Array.from({length:39},(_,i)=>({...p, id:"p-"+String(100+i).padStart(39,"0"), shelf:(i%6)+1,code:String(1039-i)}));
+    app.lines=Object.fromEntries(rows.map(r=>[r.id,1]));
+    const key=rows[13].id;
+    app.lines[key]=6;
+    app.source.quote=async()=>new Map(rows.map(r=>[r.id,r]));
+    await cart.onShow();
+    assert.equal(cart.data.lines.find(r=>r.id===key).checkedItem,false);
+    assert.equal(cart.data.count,38);
+    assert.equal(cart.data.allSelected,true);
+    cart.toggle(click({id:key}));
+    assert.equal(cart.data.count,38);
+    cart.change(click({id:key,by:-1}));
+    assert.equal(cart.data.lines.find(r=>r.id===key).disabled,false);
+    assert.equal(cart.data.count,38);
+    cart.toggle(click({id:key}));
+    assert.equal(cart.data.count,43);
+    const before = cart.data.total;
+    for (let round=0;round<50;round++) {
+      const checking=cart.reload();
+      cart.group();
+      cart.toggle(click({id:key}));
+      await checking;
+      assert.equal(cart.data.lines.find(r=>r.id===key).checkedItem,false);
+      assert.equal(cart.data.count,38);
+      cart.toggle(click({id:key}));
+      assert.equal(cart.data.total,before);
+    }
+    cart.clearCart();
+    modal.success({confirm:false}); modal.complete();
+    assert.equal(cart.data.units,43);
+    cart.toggle(click({id:key}));
+    const delayed=cart.reload();
+    cart.clearCart();
+    modal.success({confirm:true}); modal.complete();
+    await delayed;
+    assert.equal(cart.data.units,0);
+    assert.equal(cart.data.total,"0.00");
+    assert.equal(app.unchecked.size,0);
+    assert.deepEqual(stored,{});
+    assert.equal(dock.badge,"");
+    cart.onHide();
+    let release;
+    app.source={local:true,peek:()=>({...p,inStock:false}),detail:()=>new Promise(resolve=>{release=resolve;})};
+    const opening=catalog.open(click({id}));
+    assert.equal(catalog.data.opening,false);
+    assert.equal(catalog.data.detail.id,id);
+    catalog.restock();
+    assert.equal(route,"/pages/wish");
+    wish.data.wish="我的草稿";
+    wish.onShow();
+    modal.success({confirm:false});
+    assert.equal(wish.data.wish,"我的草稿");
+    catalog.restock();
+    wish.onShow();
+    modal.success({confirm:true});
+    assert.match(wish.data.wish,/货号9001/);
+    catalog.close();
+    release({...p,gallery:[]});
+    await opening;
+    assert.equal(catalog.data.detail,null);
     component.lifetimes.detached.call(instance);
     assert.equal(app.docks.size, 0);
   } finally {

@@ -13,7 +13,7 @@ const samples = [
 ];
 const products = samples.map(([category, name, spec, originalPrice, discountPrice, quantity, icon], index) => ({
   id: "p-" + String(index + 1).padStart(39, "0"), code: String(9001 + index), category,
-  name, spec, originalPrice, discountPrice, quantity, icon, shelf: 1, inStock: quantity > 0, thumb: null
+  name, spec, originalPrice, discountPrice, quantity, icon, shelf: [1,1,1,1,6,3,2,2,4,null][index], inStock: quantity > 0, thumb: null
 }));
 // Explicit fixture membership only, never infer variants from a name or shelf code.
 const catFood = [products[0], products[1]];

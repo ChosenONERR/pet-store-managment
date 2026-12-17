@@ -1,5 +1,5 @@
 // Workstation only. No export, scheduling, credentials or raw merchant data on the server.
-import { readFile, writeFile, rename } from "node:fs/promises";
+import { readFile, writeFile, rename, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -38,7 +38,8 @@ export async function candidate(root = base, records = state) {
   const result = await json(join(dir,"result.json"));
   if (!checked(result,p) || request.key !== p.key || request.day !== p.day ||
       !Number.isSafeInteger(request.at) || dayOf(request.at) !== p.day) throw Error("同步结果异常");
-  if (sha("petstar:storefront:daily:v1:" + p.day) === p.key) {
+  const manual = sha("petstar:storefront:daily:v1:" + p.day) !== p.key;
+  if (!manual) {
     const receipt = await json(join(records,"storefront_daily_" + p.day + ".json"));
     if (!checked(receipt,p) || receipt.cards !== result.cards) throw Error("定时回执异常");
   } else {
@@ -58,7 +59,7 @@ export async function candidate(root = base, records = state) {
         JSON.stringify(await json(path)) !== JSON.stringify(p)) throw Error("传输前版本变化");
     return { ...built, at };
   }
-  return { at, day:p.day, cards:result.cards, packet };
+  return { at, day:p.day, cards:result.cards, packet, manual };
 }
 
 export function remote(identity, catalogOnly = false) {
@@ -124,13 +125,21 @@ function healthy(health, local, key) {
     health.updatedAt === local.at && health.batch === local.day &&
     health.cards === local.cards && key && health.revision === key.slice(0,16);
 }
+async function dailyReceipt(day) {
+  const path = join(state,"storefront_daily_" + day + ".json");
+  const receipt = await optional(path);
+  // Immutable receipts predate timestamp fields. Never suppress a newer failure.
+  if (receipt !== undefined) return { ...receipt, recordedAt:(await stat(path)).mtimeMs };
+}
 export async function tick({ cloud, local = candidate, deliver = deliverOnce, previous = {}, catalogOnly = false,
-    now = Date.now(), daily = day => optional(join(state,"storefront_daily_" + day + ".json")) }) {
+    now = Date.now(), daily = dailyReceipt }) {
   const issues = [];
   const day = dayOf(now);
   const receipt = await daily(day).catch(() => ({ status:"unreadable" }));
   const overdue = new Date(now + 28800000).getUTCHours() >= 4;
-  if (receipt ? receipt.status !== "checked" || receipt.day !== day : overdue)
+  const dailyProblem = receipt ? receipt.status !== "checked" || receipt.day !== day : overdue;
+  let recoveredByManual = false;
+  if (dailyProblem)
     issues.push("凌晨同步未通过或缺少回执");
   let health, pending = [], key = previous.key;
   try { ({ health, pending } = await cloud.poll()); }
@@ -150,8 +159,16 @@ export async function tick({ cloud, local = candidate, deliver = deliverOnce, pr
         if (!healthy(health,batch,key)) issues.push("云端版本或服务健康检查未通过");
       }
     }
+    if (dailyProblem && batch.manual && batch.day === day && batch.at <= now &&
+        healthy(health,batch,key) && (receipt
+          ? receipt.day === day && ["failed","review"].includes(receipt.status) &&
+            Number.isFinite(receipt.recordedAt) && batch.at > receipt.recordedAt
+          : batch.at >= Date.parse(day+"T04:00:00+08:00"))) {
+      issues.shift(); // Only the daily issue; keep independent failures visible.
+      recoveredByManual = true;
+    }
   } catch { issues.push("商品核验或传输未确认，请核对本机与云端版本"); }
-  return { day, inspected:now, key, updatedAt:health?.updatedAt, cards:health?.cards, issues };
+  return { day, inspected:now, key, updatedAt:health?.updatedAt, cards:health?.cards, issues, recoveredByManual };
 }
 
 export async function notice(result, previous, send) {
@@ -159,8 +176,24 @@ export async function notice(result, previous, send) {
   if (!problem && !previous.alert) return "";
   const key = "store-" + sha(result.day + ":" + problem + ":" + (previous.since || 0)).slice(0,36);
   if (previous.alert === key) return key;
-  await send("商城同步｜" + (problem || "同步检查已恢复正常"),key);
+  const action = problem.includes("凌晨同步") ? "。请私聊发送「商城同步状态」查看，核实后可发送「同步商城」。" : "";
+  const recovery = result.recoveredByManual ? "手动同步已核验，商品同步已恢复，无需重复操作" : "同步检查已恢复正常";
+  await send("商城同步｜" + result.day + " " + (problem || recovery) + action,key);
   return problem ? key : "";
+}
+
+export async function recordNotice(result, previous, send) {
+  // A failed cloud poll may carry the previous status into this cycle.
+  const current = { ...result, since:previous.since || 0 };
+  try {
+    current.alert = await notice(current,previous,send);
+    delete current.noticeFailed;
+    if (previous.alert && !current.alert) current.since = current.inspected;
+  } catch {
+    current.alert = previous.alert;
+    current.noticeFailed = true;
+  }
+  return current;
 }
 
 async function watch(identity, once, catalogOnly) {
@@ -170,17 +203,15 @@ async function watch(identity, once, catalogOnly) {
     const previous = await optional(path) || {};
     const result = await tick({ cloud,previous,catalogOnly });
     result.catalogOnly = catalogOnly;
-    result.since = previous.since || 0;
-    try {
-      result.alert = await notice(result,previous,async (message,key) =>
-        sendPrivate(message,key,await json(join(state,"lark_user_identity.json")),cli));
-      if (previous.alert && !result.alert) result.since = result.inspected;
-    } catch {
-      await save(path,{ ...result, alert:previous.alert, noticeFailed:true });
-      throw Error("提醒未确认，请手动核对飞书授权和回执");
+    const saved = await recordNotice(result,previous,async (message,key) =>
+      sendPrivate(message,key,await json(join(state,"lark_user_identity.json")),cli));
+    await save(path,saved);
+    if (saved.noticeFailed) {
+      if (once) throw Error("提醒未确认，请手动核对飞书授权和回执");
+      console.error("商城提醒未确认，将在下一轮重试，请核对飞书授权和回执");
+    } else {
+      console.log(result.day, result.cards || 0, result.issues.join("；") || "私有商城健康");
     }
-    await save(path,result);
-    console.log(result.day, result.cards || 0, result.issues.join("；") || "私有商城健康");
     if (once) { if (result.issues.length) process.exitCode = 1; return; }
     await sleep(60000);
   } while (true);

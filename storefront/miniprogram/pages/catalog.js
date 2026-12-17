@@ -1,11 +1,14 @@
 const { show } = require("../basket");
 const { photo, thumbnails } = require("../source");
+const contact = require("../contact");
 Page({
-  data: { categories: [], category: "", q: "", items: [], next: null, detail: null },
+  ...contact.methods,
+  data: { owner:contact.owner, hasContact:contact.available, categories: [], category: "", q: "", items: [], next: null, detail: null },
   async onShow() {
     const app = getApp(), route = app.route;
     app.route = null;
     app.syncPage(this, "pages/catalog");
+    this.setData({ words:app.searchTags() });
     if (!route && this.data.items.length && !app.source.store) return;
     clearTimeout(this.timer);
     this.close();
@@ -41,28 +44,35 @@ Page({
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
     return this.load(0);
   },
+  keyword(e) { this.search({detail:{value:e.currentTarget.dataset.word}}); },
   search(e) {
     clearTimeout(this.timer);
-    this.setData({ category: "", q: e.detail.value });
+    const q = e.detail.value.trim();
+    this.setData({ category: "", q, words:getApp().searchTags(q) });
+    wx.pageScrollTo({ scrollTop:0, duration:0 });
     return this.load(0);
   },
   typing(e) {
     clearTimeout(this.timer);
     this.run = (this.run || 0) + 1;
     this.setData({ q: e.detail.value, loading: true });
-    const value = e.detail.value;
-    this.timer = setTimeout(() => this.search({ detail: { value } }), 240);
+    this.timer = setTimeout(() => this.load(0), 240);
   },
   async open(e) {
     const id = e.currentTarget.dataset.id;
+    if (this.data.q && !this.data.opening && !this.data.detail && !this.data.loading)
+      this.setData({words:getApp().searchTags(this.data.q)});
     const request = this.pending = { id };
     getApp().overlay(true);
-    this.setData({ detail: null, opening: true });
+    const quick = getApp().source.peek?.(id);
+    const cover = quick?.thumb;
+    this.setData(quick ? { detail:{ ...show(quick), images:cover ? [cover] : [] }, picture:0, opening:false }
+      : { detail:null, opening:true });
     try {
       const p = await getApp().source.detail(id);
       if (this.pending !== request) return;
-      if (!p) return wx.showToast({ title: "商品已下架", icon: "none" });
-      this.setData({ detail: { gallery: [], variants: [], ...show(p), images: [] }, picture: 0 });
+      if (!p) { this.close(); return wx.showToast({ title: "商品已下架", icon: "none" }); }
+      this.setData({ detail: { gallery: [], variants: [], ...show(p), images: p.thumb && p.stockOnly ? [p.thumb] : [] }, picture: 0 });
       if (getApp().source.local) {
         // Mount the swiper once with stable slots. Fast downloads cannot
         // displace the cover or reset the current slide during a gesture.
@@ -72,7 +82,7 @@ Page({
         });
       }
     } catch {
-      if (this.pending === request) wx.showToast({ title: "详情未加载，请重试", icon: "none" });
+      if (this.pending === request && !quick) wx.showToast({ title: "详情未加载，请重试", icon: "none" });
     } finally {
       if (this.pending === request) {
         this.setData({ opening: false });
@@ -96,14 +106,27 @@ Page({
       this.run++;
       this.setData({ loading: false, items: [] });
     }
+    this.setData({ contactOpen:false });
     this.close();
   },
   onUnload() { clearTimeout(this.timer); this.pending = null; this.run++; },
   async add(e) {
     const { id, by = 1 } = e.currentTarget.dataset;
     const app = getApp();
+    if (this.data.q && !this.data.loading) this.setData({ words:app.searchTags(this.data.q) });
     await app.change(id, Number(by));
     this.setData({ quantities: { ...app.lines } });
+  },
+  restock() {
+    const p = this.data.detail;
+    if (!p || p.inStock) return;
+    getApp().restockWish = ("想补货：" + (p.code ? "货号"+p.code+" " : "") + (p.spec || "") + " " + p.name).slice(0,200);
+    wx.switchTab({ url:"/pages/wish" });
+  },
+  askOwner() {
+    this.close();
+    if (contact.available) this.openContact();
+    else wx.showToast({ title:"预览未配置联系方式", icon:"none" });
   },
   wish() {
     getApp().wanted = this.data.q;

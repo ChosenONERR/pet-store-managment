@@ -4,12 +4,20 @@ const contact = require("../contact");
 Page({
   ...contact.methods,
   data: { owner: contact.owner, hasContact: contact.available, contactOpen: false, wish: "", hint: "", sending: false, connected: false,
-    example: "例如：\n我想要大包的狗粮，鸡肉口味。\n店铺会搞活动吗？\n可以多进一些无香猫砂吗？" },
+    example: "例如：\n想买 XX 品牌的猫粮，店里能进货吗？\n最近有折扣活动吗？能送货上门吗？\n能进些颗粒状的豆腐猫砂吗？木薯砂或膨润土猫砂也行，希望结团紧实、好铲。" },
   onShow() {
     const app = getApp();
     app.syncPage(this, "pages/wish");
     this.setData({ connected: !!app.source.submitWish, wish: this.data.wish || app.wanted || "" });
     app.wanted = "";
+    const text = app.restockWish;
+    app.restockWish = "";
+    if (!text || this.data.wish === text) return;
+    const fill = () => this.setData({ wish:text, hint:"" });
+    if (!this.data.wish) fill();
+    else wx.showModal({ title:"替换未发出的心愿？", content:text, confirmText:"替换", cancelText:"保留原文",
+      success:({confirm}) => { if (confirm) fill(); } });
+
   },
   edit(e) { this.setData({ wish: e.detail.value, hint: "" }); },
   async save() {

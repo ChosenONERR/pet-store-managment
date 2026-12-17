@@ -1,7 +1,7 @@
 <view class="dock" wx:if="{{!sheetOpen}}">
   <view wx:for="{{tabs}}" wx:key="route" class="tab {{selected === item.route?'active':''}}" data-route="{{item.route}}" bindtap="go" aria-role="button" aria-label="{{item.title}}">
     <view class="stamp" style="{{selected === item.route?item.active:item.normal}}">
-      <view wx:if="{{index === 2 && badge}}" class="count">{{badge}}</view>
+      <view wx:if="{{item.route === 'pages/cart' && badge}}" class="count">{{badge}}</view>
     </view>
     <text>{{item.title}}</text>
   </view>

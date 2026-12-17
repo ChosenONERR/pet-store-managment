@@ -1,21 +1,27 @@
-<view class="bar"><input class="search" placeholder="搜你想要的" value="{{q}}" maxlength="100" confirm-type="search" bindinput="typing" bindconfirm="search"/></view>
+<import src="../contact.wxml"/>
+<template is="brandHeader" data="{{nav:nav}}"/>
+<view class="bar" style="top:{{nav.height || 68}}px"><input class="search" placeholder="搜你想要的" value="{{q}}" maxlength="100" confirm-type="search" bindinput="typing" bindconfirm="search"/>
+  <template is="recentSearch" data="{{words:words}}"/>
+</view>
 <view class="shop">
-  <scroll-view scroll-y class="rail">
+  <scroll-view scroll-y class="rail" style="top:calc(190rpx + {{nav.height || 68}}px);height:calc(100vh - 306rpx - {{nav.height || 68}}px - env(safe-area-inset-bottom))">
     <view class="dept {{!category?'on':''}}" data-category="" bindtap="category">全部</view>
     <view class="dept {{category===item?'on':''}}" wx:for="{{categories}}" wx:key="*this" data-category="{{item}}" bindtap="category">{{item}}</view>
   </scroll-view>
   <view class="results">
     <view class="sub">{{local?'本机预览 '+day:'模拟商品 · 仅供试用'}}</view>
-    <view class="strip" bindtap="wish">没找到？告诉我们　→</view>
+    <view class="strip" bindtap="wish">找不到想要的？<text>写心愿　→</text></view>
     <view class="row" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="open">
       <image class="cover" wx:if="{{item.photo}}" src="{{item.photo}}" mode="aspectFit" webp lazy-load/>
       <view class="pic" wx:else>{{item.icon || '🐾'}}</view>
       <view class="info">
         <view class="title">{{item.name}}</view>
-        <view class="sub">{{item.spec}} <text wx:if="{{item.code}}">货号 {{item.code}}</text></view>
+        <view class="sub" wx:if="{{item.spec}}">{{item.spec}}</view>
+        <view class="sub sku" wx:if="{{item.code}}">货号{{item.code}}</view>
         <view class="sub" wx:if="{{item.minimum}}">{{item.boxLabel || item.minimum+' 件起购 · 按件计价'}}</view>
         <text wx:if="{{item.stripsPerBox && item.note}}" class="sub">{{item.note}} · </text>
-        <view class="prices"><text class="price">{{item.note && !item.stripsPerBox ? item.note : '¥'+item.price}}</text><text wx:if="{{!item.note || item.stripsPerBox}}" class="badge">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
+        <view class="buy-row {{quantities[item.id] && !(item.variantCount>1)?'many':''}} {{quantities[item.id]>=100 || item.price.length>7?'tight':''}}">
+      <view class="prices"><text class="price">{{item.note && !item.stripsPerBox ? item.note : '¥'+item.price}}</text><text wx:if="{{!item.note || item.stripsPerBox}}" class="badge" hidden="{{quantities[item.id] || item.variantCount>1 && item.price.length>6}}">{{item.stripsPerBox?'每条到手价':'到手价'}}</text>
         <text class="was" wx:if="{{!item.note && item.discountPrice && item.originalPrice}}">¥{{item.originalPrice}}</text></view>
         <view wx:if="{{item.variantCount > 1}}" class="choose">选规格</view>
         <view wx:elif="{{!item.note || quantities[item.id]}}" class="step">
@@ -25,6 +31,7 @@
           </block>
           <view wx:if="{{!item.note}}" class="plus" data-id="{{item.id}}" catchtap="add">＋</view>
         </view>
+    </view>
       </view>
     </view>
     <view class="strip" wx:if="{{error}}" bindtap="retry">加载失败，点此重试 ↻</view>
@@ -35,9 +42,9 @@
 </view>
 <block wx:if="{{detail || opening}}">
   <view class="mask" bindtap="close" catchtouchmove="stopScroll"></view>
-  <view class="sheet spec-sheet">
+  <view class="sheet spec-sheet" style="max-height:calc(100vh - {{nav.height || 68}}px)">
     <view class="exit" bindtap="close">关闭</view>
-    <view wx:if="{{opening}}" class="sub">正在加载详情…</view>
+    <view wx:if="{{opening}}" class="sub wait">正在加载详情…</view>
     <block wx:else>
       <view class="sheet-content">
         <swiper wx:if="{{detail.images.length}}" class="gallery {{detail.variants.length > 4 ? 'compact' : ''}}" current="{{picture}}" indicator-dots="{{detail.images.length > 1}}">
@@ -47,12 +54,19 @@
         </swiper>
         <view class="heading">{{detail.icon}} {{detail.name}}</view>
         <view class="badge" wx:if="{{detail.minimum}}">{{detail.boxLabel || detail.minimum+' 件起购 · 按件计价'}}</view>
-        <view class="sub">{{detail.spec}}　货号 {{detail.code}}　<text wx:if="{{detail.shelf}}">{{detail.shelf}}号架　</text>剩余 {{detail.quantity}} {{detail.stripsPerBox?'条':'件'}}</view>
+        <view class="sub" wx:if="{{detail.spec}}">{{detail.spec}}</view>
+        <view class="sub sku">货号{{detail.code || '待确认'}}<text wx:if="{{detail.shelf}}"> · {{detail.shelf}}号货架</text></view>
+        <view class="stock-alert" wx:if="{{!detail.inStock}}">暂时缺货</view>
+        <view class="stock-time" wx:if="{{detail.updated || day}}">库存参考 · 更新于 {{detail.updated || day}}</view>
         <view class="chips" wx:if="{{detail.variants.length > 1}}">
-          <view wx:for="{{detail.variants}}" wx:key="id" class="chip {{detail.id===item.id?'on':''}}" data-id="{{item.id}}" bindtap="open">{{item.spec}}</view>
+          <view wx:for="{{detail.variants}}" wx:key="id" class="chip {{detail.id===item.id?'on':''}}" data-id="{{item.id}}" bindtap="open">{{item.spec}}<text class="sold" wx:if="{{item.inStock===false}}">缺货</text></view>
         </view>
       </view>
-      <view class="sheet-action">
+      <view wx:if="{{!detail.inStock}}" class="sheet-action restock">
+        <button bindtap="restock">我想要</button>
+        <button bindtap="askOwner">直接联系店主</button>
+      </view>
+      <view wx:else class="sheet-action">
         <view class="cost">
           <text wx:if="{{detail.stripsPerBox && detail.note}}" class="sub">{{detail.note}} · </text>
           <text class="price">{{detail.stripsPerBox ? '每条到手价 ¥'+detail.price : detail.note || '到手价 ¥'+detail.price}}</text>
@@ -68,3 +82,4 @@
     </block>
   </view>
 </block>
+<template wx:if="{{contactOpen}}" is="contact" data="{{owner:owner}}"/>

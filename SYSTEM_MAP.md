@@ -1,5 +1,85 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-17 星伴私测版 3 · 商标下圆角
+
+- storefront/miniprogram/app.wxss 与已核对同源的 outputs/xingban_shelf_logo/mini/app.wxss 同步修改 .brand-logo：五页共用顶栏显示时仅下方两角 8px 圆角，沿用原 PNG、色值与布局。shelf_private.mjs --mini 2026-12-17 回读核对；不改变自动任务、云端准入、心愿提交状态或其他交互，不提审、不发布。
+
+## 2026-12-17 星伴私测版 3 · 顶栏商标真机兼容修复
+
+- storefront/miniprogram/contact.wxml、app.wxss：五页显示时由共用顶栏直接等比展示包内 brand.png（原 v2/sign.webp 的 125,33 起 680×415 展示区，打包为 204×125），无远端请求、整图解码或运行时裁切，不改版式与业务。storefront/v2/shelf_build.mjs 仅携带独立商标；shelf.test.mjs 检查路径、格式、尺寸和五页引用。
+- storefront/v2/shelf_private.mjs --mini 2026-12-17：使用下述原版 3 回执与名片核对，仅生成并回读 outputs/xingban_shelf_logo/（取代下述 brand 目录作为核对目标，旧包保留）；原 --watch 加载新路径，配置与频率不变。仅微信私测预览，不改云权限、商品或数据库，不提交私有包、不对外发布。
+
+## 2026-12-17 星伴私测版 3 · 共用店招与选购提示（更新前端目录）
+
+- storefront/miniprogram/app.json、app.js、contact.js/wxml、app.wxss 和 pages/ 五页：显示或窗口变化时按状态栏及微信胶囊位置排版左侧猫狗标与店名，搜索栏、分类和规格面板避让。首页、全部商品共用九个默认推荐词，仍以本机去重历史优先、单行截断；非用户搜索统计。店内找货保留标题描边，其余说明减重，预计总价移至结算区。心愿示例为占位文字，私测仍只读，不增加提交或采集。
+- storefront/v2/shelf_build.mjs 将原店招 sign.webp 随包提供；shelf_private.mjs --mini 2026-12-17 仅核对已验收候选、同版成功回执、原项目与名片，在 Git 忽略区 outputs/xingban_shelf_brand/ 生成并回读微信私测项目，拒绝覆盖不同文件。微信开发者工具仅 preview，预览入口仅本机保存；原包保留。原 --watch 沿用新版项目核对，任务配置、同步频率、云函数及权限不变。禁止提交私有包、公开发布或借预览重跑部署。回归入口：storefront/v2/mini.test.mjs、shelf*.test.mjs。
+
+## 2026-12-17 星伴私测版 3 · 店内找货与限购（覆盖旧四页及余量分档约定）
+
+- storefront/miniprogram/app.json、custom-tab-bar、pages/guide、contact、app.wxss：五页导航中间为「店内找货」，从首页或购物车进入，原海报货位图支持双指缩放，沿用首页门店导航与联系方式，不新增公开入口。pages/home、catalog 将主动搜索、选择关键词及打开搜索结果的搜索词交给 app.js，本机按购物车环境键加 :search 去重持久化，不设有效期，不建立云端历史。两页单行标签、价格与加购按钮并排。
+- app.js、basket.js、pages/cart：同批实际库存限制加购，短缺、下架行取消勾选且排除合计，恢复后手动重选，断网不作缺货处理。勾选按规格 ID、局部更新，分组仅改变展示。购物车末件/起购量移除与整车清空需弹窗确认，仅修改本机清单、勾选及展示快照；清空作废在途操作，不清搜索历史，不改美团。
+- storefront/v2/shelf_private.mjs、shelf_private.cjs、shelf_reader.mjs、shelf_source.js：版 3 沿用 D 盘已核批次，原白名单私有函数列表、详情和 quote 按规格返回真实库存用于校验，界面不标注准确余量。库存非实时，不新增美团导出或计时器。旧回执仅允许显式指定最新同日批次升级，--watch 不重放；--prepare、--deploy、--verify 和自启入口同下。前端项目 outputs/xingban_shelf_store/ 单独生成，保留旧包及 private/batches 回执，禁止上传目录、提审、公开发布或改权限。回归：storefront/v2/mini.test.mjs 与 shelf*.test.mjs，含 39 规格反复分组、勾选与异步核价。
+
+## 2026-12-16 星伴私测版 2 · 进店怎么找货
+
+- 店主确认的交互调整优先于下方旧前端冻结说明。storefront/miniprogram/contact.{js,wxml}、app.wxss 和 pages/home、cart 使用同一份可缩放店内图；购物车用 basket.js 的 byShelf 只对展示及已勾选清单排序，未知货架置后。app.js 保存本机数量、勾选和展示快照，不持久化云图签名。加减按分重算，连续操作停止 320ms 后、进入购物车和复制前走同版本批量核价，过期响应丢弃，断网或清单有变不自动复制。
+- pages/catalog、wish 和 storefront/v2/shelf_source.js：规格先展示已核对的列表信息，图集异步补齐；版本变更失效，内存缓存 60 秒。缺货只预填心愿或打开原名片，禁止代发、支付。库存时间取候选请求时间（非实时）；shelf_private.mjs 仅投影 0、1～3 及较高库存是否够起购，shelf_private.cjs、shelf_reader.mjs 限原白名单，增加最多 100 项的只读 quote，不返回全量库存、成本、订单或身份。
+- 本工作树 node storefront/v2/shelf_private.mjs --prepare / --deploy / --verify 后接已核日期；先准备、再私测部署、再核验。沿用原 D 盘候选、私有存储和回执，原批次仅允许显式同日一次版 2 升级，--watch 不重放。shelf_build.mjs 打包；outputs/xingban_shelf_guide/ 为独立微信预览项目，名片须与原预览和业务副本一致，勿整目录上传。原微信内测包保留；不改计划配置、同步频率或云权限，不提审、不公开。回归：storefront/v2/mini.test.mjs、shelf*.test.mjs。
+
+## 2026-12-16 星伴内测登录自启（优先于下方手动启动说明）
+
+- 店主授权。Windows 任务 Petstar-CloudBase-Shelf 仅当前用户交互登录后延迟 45 秒，普通权限、隐藏运行，可用电池，无运行时限，重复启动忽略，异常退出每隔 5 分钟最多再尝试 6 次。agent/configure_shelf_private.ps1 无参数只预检，-Install 首次注册（不覆盖），用 Start-ScheduledTask -TaskName Petstar-CloudBase-Shelf 单独启动验收。不要另起手工进程。
+- 入口 agent/run_shelf_private.vbs → D 盘 Node 运行本工作树 storefront/v2/shelf_private.mjs --watch，沿用原单实例和 60 秒检查、CloudBase CLI 与微信工具授权及既有私有回执。启动器退出码 2 为入口缺失、3 为已有进程、4 为缺回执且发现上传或函数暂存痕迹；先核查，不得盲目重传。任务依赖当前工作树、私测输出和 D 盘业务目录，迁移前须另行核实路径。
+- 2026-12-16 已注册并直接启动任务验收。检查任务 Running、唯一观察进程及最新私有 receipt.json；运行不代表有新批次或云端授权永久有效。关机、休眠、注销期间不轮询。无新增导出、经营写入或公开发布，不改原任务和云权限。
+
+## 2026-12-16 启用星伴内测观察进程
+
+- 店主已授权自动同步。先用 storefront/v2/shelf_private.mjs --prepare / --deploy / --verify 2026-12-16 核验 668 张卡、821 个展示规格、3637 张复用图，随后在本机店主会话隐藏运行单实例 node storefront/v2/shelf_private.mjs --watch。每轮间隔 60 秒，依赖 D 盘已核准商品指针、原店主权限、微信工具和 CloudBase CLI；仅更新 xingban-pet 的私有图与 shelfPrivate 事件函数。无触发器、无身份拒绝，不改小程序交互、不新增系统任务、不公开发布。
+- 核验以 outputs/xingban_shelf_private/batches/ 对应 receipt.json 和进程为准。重启、退出登录、凭据失效或同步报错后先确认进程、上传标记、私测批次及云端实际状态，禁止盲目重传或并发启动。同步业务库 store_bridge.mjs 和 store_bridge.test.mjs 的手动恢复判定以保持源码一致；本工作树不运行旧桥，也不代发告警。
+
+## 2026-12-16 星伴真实货架（仅店主内测）
+
+- storefront/v2/shelf_private.cjs：在每次 shelfPrivate 事件中独立匹配运行时 context.environment 的微信身份、SDK 上下文及已绑定的店主摘要。缺失、无效或不一致一律拒绝，不从客户端或进程缓存补身份；通过后才读清单、签临时图片。离线测试覆盖同实例先合法读取再无身份访问，不记录身份或临时链接。仅更新该内测函数，不改客户端和模拟函数。
+- 12 月 15 日核准批次已私有部署，未提审或发布。首轮微信工具返回成功但实际为空模板，已仅对 shelfPrivate 更新核准代码。storefront/v2/shelf_private.mjs --deploy 写回执前检查 Active 事件函数、入口源码、无触发器、无微信身份明确拒绝；--verify YYYY-MM-DD 可单独复核已部署批次、本机投影、存储权限与上述函数检查。依赖已授权 CloudBase CLI，会发一次无身份只读调用，不发布、不改权限、不替代店主真机验收。若校验失败，须检查云端实际代码和批次后再处理，禁止盲目重传。
+- 店主授权将星伴空云存储锁定为 ADMINONLY，已通过 CloudBase CLI 回读。storefront/v2/shelf_private.mjs 的 privateAccess 同时识别原双拒绝规则与 CLI 返回的 ADMINONLY 空规则预设，其他预设或冲突字段禁止部署。shelf_private.test.mjs 用合成回执回归。部署命令只检查权限，不自动切换、不开放客户端直读。
+- 同步业务侧 storefront/v2/store_bridge.mjs 与 store_bridge.test.mjs，保证 shelf_private 的源码一致性检查。常驻商城监测仍由业务工作区运行，以本机每日回执及店主飞书私信回执为准；失败保留告警状态下轮重试，不改变计划任务。内测端只调用 candidate，不启动桥、不发送消息、不发起美团导出。
+
+- 手动入口 node storefront/v2/shelf_private.mjs --prepare YYYY-MM-DD 只建本机白名单包并回读；--deploy YYYY-MM-DD 才会校验云环境、存储规则、增量上传私有图、下载逐图校验、部署 shelfPrivate。仅首批可明确选择 48 小时以内的历史私测日期。中断后先核实上传标记、云端实际状态与回执，不得盲目重传、重部署。--watch 限首批核验后单实例，每 60 秒查询本机已核准指针，拒绝倒退及超过 30 小时的新数据，异常停止待查；退出或电脑休眠不再更新。不是系统计划任务。登录及私有权限未核实前不能启用。
+- 2026-12-16 本机验收：当日全店核对失败，最近已核准为 12 月 15 日，668 张商品卡、821 个规格、3637 张去重图。仅为内测批次，不代表当日库存；未上线。回归增加 storefront/v2/shelf_private.test.mjs，模拟权限拒绝、签名、图片、批次及时效，不等于云端验收。
+
+- 店主授权从 02:30 或手动商城同步已核准的 owner_checked 指针读取。独立工作树 storefront/v2/shelf_private.mjs 通过 D 盘业务项目的 store_bridge.candidate / prepareTransfer 校验证据、单价、货号和图集；不发起美团导出，不触碰经营表、原站和旧同步。内测初次可明确指定上次通过日期做带日期的历史展示，不能当作实时库存；后续自动只采纳更新且未过期的已核批次。
+- 仅本机 Git 忽略区 outputs/xingban_shelf_private/。Node 24，微信开发者工具、CloudBase CLI 独立授权。沿用 shelfTrial 核验过的店主摘要，仅私有 shelfPrivate 事件函数读取服务端商品清单和私有展示图；客户端不含清单、精确库存、后台配置和成员信息。原四页和私人名片限同一店主预览，不改交互、不接心愿写入。禁开公网、扩大权限、调整付费、提交审核或发布。
+
+## 2026-12-16 恢复前端验收版（覆盖下方三页构建说明）
+
+- 店主随后授权本次真机联系功能预览：仅从 12 月 15 日名片原包复制 owner.js 和 owner.png 到 outputs/xingban_shelf_cloud/mini/，由微信开发者工具对该项目手动 preview，预览入口独立留在本机忽略区 outputs/。仅店主私测，不写入源码或云函数，不增加可访问账号，不提审、不发布，禁止自动重跑或外传。
+
+- 店主指定恢复 2570630。storefront/miniprogram 是四页交互基准；storefront/v2/shelf_build.mjs 和 shelf_trial.mjs 只适配只读数据源、缓存和内测提示，保留首页、全部商品、购物车、心愿单。原购物车按加购顺序和勾选项核价、复制，未接通的心愿只读，不写飞书。保留版本一致性检查，禁止借切换后端重新设计交互。
+- 本轮仅同步本地 outputs/xingban_shelf_cloud/mini 和 outputs/xingban_shelf_preview/mini。校验用 node --test storefront/v2/mini.test.mjs storefront/v2/shelf.test.mjs storefront/v2/shelf_trial.test.mjs；已有包禁止盲目覆盖，不重部署云函数、不上传真实资料或发布。私人联系方式仍以原授权范围为限。
+
+## 2026-12-16 星伴货架私有云内测（未发布）
+
+- 本次完成：普通模式核实本机微信账号后部署 7 文件模拟版 shelfTrial（Active），已经替换早期无商品核对版。使用同一内测 source.js 联调，核实清单摘要、核对入口关闭、5+3 分页、9 个模拟规格、9001 与 9005 分处 1/6 号架、试算 29.80 元。两次临时校验配置均已恢复。未做手机实测、未接入真实商品、未上传小程序版本。禁止将 probe 重新部署到已验收的内测函数。回归命令在下方三文件基础上另加 storefront/v2/shelf_local_check.test.mjs。
+
+- 店主仅授权本轮生成的核验项目用 --local-only 临时调整 project.private.config.json 的 setting.urlCheck，完成或超时恢复为 true 并回读；不改货架或全局设置，非本轮默认不使用该参数。若中断须先核实恢复情况，不盲目重试。
+
+- 本机核验页模板 shelf_check_page.js 仅限微信开发者工具普通开发模式，先匹配 AppID，再向 127.0.0.1 随机端口回传单次结果；不是公网 HTTP 接口。临时进程只接收对应批次、最多 1KB、90 秒截止。shelf_local_check.test.mjs 使用模拟摘要验证串批、身份及版本拒绝逻辑；单测不能替代微信端实测。
+
+- 自动化模拟器未携带 AppID 时，使用 v2/shelf_local_check.mjs（Node 24 + 微信 CLI，普通开发模式）在忽略区 outputs/xingban_trial_check/ 新建独立核验项目。仅对本店配置和指定环境，--verify 核验微信调用及未放行状态，再生成私有函数目录；--smoke 核对部署的版本、权限、查货和估价。只在本机临时接收单次结果，结束或超时释放。严禁上传检查项目、打印或对外传输身份、改动微信安全选项。程序不自动部署，不覆盖旧目录，不可盲目重跑。
+
+- 店主确认成长计划环境已开通并授权本轮模拟数据内测；微信工具已核对项目环境。只允许事件函数 shelfTrial，无 HTTP、定时、数据库和计费设置变更。下方 15 日“下一步”和未开通状态为历史记录。与正式 shelf、经营报表、旧站、真实同步任务隔离。
+- 在货架分支手动运行 `node storefront/v2/shelf_trial.mjs <模式> <本机已核验的星伴小程序目录> <环境ID>`，依赖 Node 24、微信开发者工具和云端 wx-server-sdk。--prepare 只读本机项目配置及白名单模板，新建 Git 忽略区 outputs/xingban_shelf_cloud，mini 为内测前台，probe/shelfTrial 仅核对平台身份。微信 CLI 按明确目录和环境单独部署，不上传整个项目。--verify 通过本机模拟器 17846 核实项目、环境、拒绝读取及本次开发者摘要后新建 functions/shelfTrial，须单独部署并用 --smoke 核实版本、搜索、规格和单价。不可盲目重跑部署或覆盖其他环境；不保存原始身份、密钥或预览码，不将私有配置纳入 Git。
+- shelf_trial.cjs 仅信任微信平台调用身份；核对阶段无商品，内测阶段仅允许指定摘要，停用核对操作。九条有价合成规格随函数部署，示意图来自小程序自带分类横幅；不调用真实云存储，不读经营快照。未使用的无价样例不作零元展示。内测购物清单独立缓存。
+- shelf_sync.mjs 的 stageShelf 供未来经确认的 prepareTransfer 展示包对接，需注入私有对象读取及仅新建接口，校验 WebP、按摘要去重、写后回读、最后暂存版本清单，不切换在线版本。仅用内存存储测试，未接入真实上传。回归：`node --test storefront/v2/mini.test.mjs storefront/v2/shelf.test.mjs storefront/v2/shelf_trial.test.mjs`。
+
+## 2026-12-15 星伴微信线上货架（成长计划方案，历史记录）
+
+- 独立分支 `codex/xingban-shelf`，基于 082aee6。目标为顾客先看价、再按架找货。微信开发者工具导入 `outputs/xingban_shelf_preview/`（选含 project.config.json 的项目根）。预览为合成商品，试加 9005 和 9001 应依次见 1 号、6 号架，预计 29.80 元。货架优先取核验字段，未核实标待确认。miniprogram 下 app、basket、custom-tab-bar、pages/home、catalog、cart、app.wxss 与 sample 为共用前台；清单按来源隔离保存在设备内，仅手动复制，不能订货、预留或支付。此构建不带心愿入口，不采集行为。旧四页验收入口仍独立。
+- 手动 `node storefront/v2/shelf_build.mjs --check` 只在内存核对；`--preview` 新建上述离线包（不带云函数），`--cloud` 仅在另行确认后从当前进程 SHELF_APPID、SHELF_ENV 生成忽略区 `outputs/xingban_shelf_cloud/` 三页开发包及独立 functions/shelf/。两个目录已存在均拒绝覆盖。构建不读取私有名片、经营表或真实商品，不安装、不上传。Node 回归：`node --test storefront/v2/mini.test.mjs storefront/v2/shelf.test.mjs`。
+- 内测设计：shelf_source.js 替换预览 source.js，wx.cloud.callFunction → shelf_entry.cjs（云端 index.js，Node 18+、wx-server-sdk）→ shelf_reader.mjs；仅平台 getWXContext 中本店 APPID 和准入成员有效。服务端专用 SHELF_APPID、SHELF_READERS（逗号分隔的内测成员）、SHELF_ROOT（私有云存储下 shelf 前缀）、SHELF_REVISION（固定清单 SHA-256）不得由请求指定。仅事件触发，不开 HTTP，不将成员和服务配置放进小程序。未配置或读失败拒绝，不回退模拟价。
+- 服务端约定：复用 sync_transfer.mjs 的 prepareTransfer（严格 version 1，拒绝 private-audit）、cloud_catalog.mjs、shop_index.mjs；独立私有存储，先校验 WebP 再按 images/<摘要>.webp 放置，最后校验 catalog/<摘要>.json（原始 JSON 字节）。客户端禁止直接读写清单、列举文件或写入图片。仅签发本页展示图临时链接，按规格返回价格、批次日期和库存状态，不返回库存数量、排名、分组键。清单是估价，数量以进店为准。真实发布器、版本轮换、权限核验、云端联调、公众访问和统计均未启用。
+- 下一步由店主在微信公众平台 → 行业能力 → 小程序成长计划核对小程序、账号、环境、六个月权益及到期时间；不自动领用、付费、续费或开启超限按量。上线前另核小程序备案、图片使用许可、数据时效、访问控制与真机效果。下方腾讯云私有回环、02:30 任务和同步桥原封保留，不代表已同步 CloudBase；禁止以本方案改动旧站或财务系统。
+
 ## 2026-12-15 商城商品常驻（优先于下方临时验收）
 
 - 后端基线 ac73bf6 已推送。店主另授权仅开启私有商品常驻和绑定店主的故障、恢复私信。备案期间不启用心愿收取、转交或线上访问。原有 02:30 商品导出与手动「同步商城」仍是来源，新增进程不启动导出，不动美团、日结、财务表或原站。

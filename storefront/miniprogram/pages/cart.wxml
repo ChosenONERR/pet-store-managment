@@ -1,15 +1,24 @@
 <import src="../contact.wxml"/>
+<template is="brandHeader" data="{{nav:nav}}"/>
 <view class="body cart-body">
-  <view class="heading">购物车</view>
-  <view class="sub">{{local?'本机商品':'模拟商品'}} · 挑好后联系店主确认金额，到店自取</view>
+  <view class="cart-top"><view class="heading">购物车</view>
+    <view wx:if="{{units}}" class="clear-cart" bindtap="clearCart" aria-role="button"><view class="bin"></view>清空购物车</view>
+  </view>
+  <view class="sub">{{local?'本机商品':'模拟商品'}} · 暂不支持在线支付和配送，请到店选购结算</view>
+  <template is="guideEntry"/>
   <block wx:if="{{units}}">
-    <view class="select-all" bindtap="toggle" aria-role="checkbox" aria-checked="{{allSelected}}">
+    <view class="cart-tools">
+      <view class="select-all" bindtap="toggle" aria-role="checkbox" aria-checked="{{allSelected}}">
       <view class="tick {{allSelected?'ticked':''}}"></view>
       全选 <text class="cart-meta">共 {{units}} 件商品</text>
+      </view>
+      <view class="sort-shelf {{grouped?'active':''}}" bindtap="group" aria-role="button">{{grouped?'恢复原顺序':'按货架找货'}}</view>
     </view>
     <view class="basket-card">
-      <view class="basket-line" wx:for="{{lines}}" wx:key="id">
-        <view class="tick-area" data-id="{{item.id}}" bindtap="toggle" aria-role="checkbox" aria-label="{{item.name}} {{item.spec}}" aria-checked="{{item.checkedItem}}">
+      <view wx:for="{{lines}}" wx:key="id" class="cart-entry">
+      <view class="shelf-band" wx:if="{{item.groupTitle}}">{{item.groupTitle}}</view>
+      <view class="basket-line {{item.disabled?'unavailable':''}}">
+        <view class="tick-area" data-id="{{item.id}}" catchtap="toggle" aria-disabled="{{item.disabled}}" aria-role="checkbox" aria-label="{{item.name}} {{item.spec}}" aria-checked="{{item.checkedItem}}">
           <view class="tick {{item.checkedItem?'ticked':''}}"></view>
         </view>
         <view class="basket-photo">
@@ -19,7 +28,7 @@
         <view class="info">
           <view class="cart-name">{{item.name}}</view>
           <view class="cart-meta">规格：{{item.spec || '待确认'}}</view>
-          <view class="cart-meta">货号：{{item.code || '待确认'}}</view>
+          <view class="cart-meta">货号{{item.code || '待确认'}}<text wx:if="{{item.shelf}}"> · {{item.shelf}}号货架</text><text wx:elif="{{!grouped}}"> · 货架待确认</text></view>
           <view class="cart-meta" wx:if="{{item.minimum > 1}}">{{item.boxLabel || item.minimum+' 件起购'}}</view>
           <view wx:if="{{item.changed}}" class="cart-meta">价格已更新</view>
           <view class="cart-bottom">
@@ -35,6 +44,7 @@
             </view>
           </view>
         </view>
+      </view>
       </view>
     </view>
     <view wx:if="{{!checking && offline}}" class="connection" bindtap="reload">部分商品价格和库存待更新 · 重试 ↻</view>
@@ -53,7 +63,7 @@
         <text wx:else class="price">合计 ¥{{total}}</text>
       </view>
     </view>
-    <button bindtap="copy" disabled="{{checking || pending || !count}}">复制购物清单</button>
+    <button bindtap="copy" loading="{{copying}}" disabled="{{copying || checking || pending || !count}}">复制购物清单</button>
     <button wx:if="{{hasContact}}" bindtap="openContact">联系店主 · 到店自取</button>
     <view class="more" bindtap="browse">继续逛逛 →</view>
   </block>

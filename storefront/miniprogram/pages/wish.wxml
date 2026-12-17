@@ -1,4 +1,5 @@
 <import src="../contact.wxml"/>
+<template is="brandHeader" data="{{nav:nav}}"/>
 <view class="body">
   <view class="heading">告诉我您的需求</view>
   <view class="sub">不用留姓名和联系方式。留言会保存在店铺内部表格，并私信通知店主。</view>

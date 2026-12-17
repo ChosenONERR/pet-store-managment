@@ -31,10 +31,15 @@ function cart(rows, lookup = find, snapshots = {}, unchecked = new Set()) {
 function summarize(rows, unchecked) {
   let cents = 0, count = 0, units = 0, selected = 0, savings = 0, estimated = 0, pending = 0;
   let canEstimate = true, offline = false;
-  const lines = rows.map(row => ({ ...row, checkedItem: !unchecked.has(row.id) }));
+  const lines = rows.map(row => {
+    const disabled = !!row.note && !row.stale;
+    return { ...row, disabled, checkedItem: !disabled && !unchecked.has(row.id) };
+  });
+  let eligible = 0;
   for (const row of lines) {
     const { qty, originalPrice, discountPrice } = row;
     units += qty;
+    if (!row.disabled) eligible += qty;
     if (row.stale) offline = true;
     if (!row.checkedItem) continue;
     selected += qty;
@@ -50,18 +55,26 @@ function summarize(rows, unchecked) {
     if (row.deal && originalPrice)
       savings += (Math.round(originalPrice * 100) - Math.round(discountPrice * 100)) * qty;
   }
-  return { lines, count, units, selected, allSelected: units > 0 && selected === units, pending, offline,
+  return { lines, count, units, selected, allSelected: eligible > 0 && selected === eligible, pending, offline,
     savings: (savings / 100).toFixed(2), original: ((cents + savings) / 100).toFixed(2),
     estimate: pending && canEstimate ? ((cents + estimated) / 100).toFixed(2) : "",
     total: (cents / 100).toFixed(2) };
 }
+function byShelf(lines) {
+  const shelf = item => [1,2,3,4,5,6].includes(item.shelf) ? item.shelf : 7;
+  const code = item => Number(String(item.code || "").replace(/^kw/i,"")) || 10000;
+  const sorted = lines.slice().sort((a,b) => shelf(a)-shelf(b) || code(a)-code(b));
+  return sorted.map((item,i) => ({ ...item, groupTitle:i && shelf(sorted[i-1])===shelf(item)
+    ? "" : shelf(item)===7 ? "货架待确认" : item.shelf+"号货架" }));
+}
 function shoppingList(result) {
   if (!result.count || result.pending || result.checking) return "";
-  const rows = result.lines.filter(row => row.checkedItem && !row.note).map((item, index) => {
+  const picked = result.lines.filter(row => row.checkedItem && !row.note);
+  const rows = (result.grouped ? byShelf(picked) : picked).map((item, index) => {
     const unit = item.stripsPerBox ? "条" : "件";
-    return (index + 1) + ". " + item.name + "（货号 " + (item.code || "待确认") + "）"
+    return (result.grouped && item.groupTitle ? "【"+item.groupTitle+"】\n" : "") + (index + 1) + ". " + item.name + "（货号 " + (item.code || "待确认") + "）"
       + (item.spec || "") + " × " + item.qty + unit + " · ¥" + item.price + "/" + unit;
   });
   return ["你好，我想购买以下商品：", ...rows, "共 " + result.count + " 件，预计合计 ¥" + result.total].join("\n");
 }
-module.exports = { show, cart, summarize, shoppingList };
+module.exports = { show, cart, summarize, shoppingList, byShelf };

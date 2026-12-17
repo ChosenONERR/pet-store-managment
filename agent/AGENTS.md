@@ -1,5 +1,7 @@
 # 宠速星本机 Codex Agent
 
+- 2026-12-16 店主授权 Petstar-CloudBase-Shelf 随当前用户登录后 45 秒自动启动。configure_shelf_private.ps1 仅预检或显式 -Install 首次注册，run_shelf_private.vbs 隐藏启动本工作树的私测 --watch。仅用原登录态，不记录凭据、不覆盖现有任务，不重提美团导出。
+
 - 2026-12-15 追加：店主授权 Petstar-Storefront-Bridge 在其 Windows 登录后自动运行，独立于原导出和日结。run_store_bridge.vbs 隐藏运行只同步商品的 --catalog-watch，configure_store_bridge.ps1 仅注册该名称、不覆盖已有任务。允许同步故障与恢复私信，不读写心愿、不留凭据。
 
 - 2026-12-15 商城私有接入：店主允许自动上传通过核验的对客数据、失败飞书提醒和心愿双送。仅单独显式启动的本机同步器可通过既有 SSH 连接店主腾讯云私有目录，读取本机 checked 回执，不新增导出或触碰原日结；心愿只经既有受控写表和固定私信入口。state 中 store_bridge 前缀仅存脱敏结果、回执指纹及去重信息。不自动清理，不变更授权或调度。

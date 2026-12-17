@@ -1,3 +1,12 @@
+<template name="brandHeader">
+  <view style="height:{{nav.height || 68}}px">
+    <view class="brand-header" style="height:{{nav.height || 68}}px;padding-top:{{nav.status || 24}}px;padding-right:{{nav.right || 106}}px">
+      <image class="brand-logo" src="/brand.png" mode="aspectFit" aria-hidden="true"
+        style="width:{{nav.logo || 54}}px;height:{{(nav.logo || 54)*0.61}}px"/>
+      <text style="font-size:{{nav.font || 16}}px">{{nav.name}}</text>
+    </view>
+  </view>
+</template>
 <template name="contact">
   <view class="mask" bindtap="closeContact" catchtouchmove="stopScroll"></view>
   <view class="contact-card">
@@ -13,5 +22,28 @@
     <view class="owner-line" bindtap="dial" aria-role="button">
       <text>手机号　{{owner.phone}}</text><text class="owner-action call">拨打</text>
     </view>
+  </view>
+</template>
+<template name="guideEntry">
+  <view class="guide-entry" bindtap="openGuide" aria-role="button">
+    <view class="guide-icon"><view class="lens"></view></view>
+    <view><view class="guide-question">进店怎么找货？</view><view class="guide-caption">看货号首位，找到对应货架</view></view>
+    <view class="guide-link">自助购物指南 ›</view>
+  </view>
+</template>
+<template name="storeInfo">
+  <view class="store-status">
+    <view class="location" bindtap="navigate" aria-role="button" aria-label="导航到宠速星宠物用品店">
+      <view><text class="arrival">到店</text>{{addressText}}<text class="pointer"> ›</text></view>
+    </view>
+    <block wx:if="{{hasContact}}">
+      <view class="quick phone-icon" bindtap="dial" aria-role="button" aria-label="拨打店主电话"></view>
+      <view class="quick wx-icon" bindtap="copyWechat" aria-role="button" aria-label="复制店主微信号"></view>
+    </block>
+  </view>
+</template>
+<template name="recentSearch">
+  <view class="queries">
+    <view class="query" wx:for="{{words}}" wx:key="*this" data-word="{{item}}" bindtap="keyword" aria-role="button">{{item}}</view>
   </view>
 </template>

@@ -1,0 +1,35 @@
+<import src="../contact.wxml"/>
+<template is="brandHeader" data="{{nav:nav}}"/>
+<view class="finder">
+  <view class="finder-head"><text>店内</text>找货</view>
+  <view class="finder-rule">货号<text class="mark">第一位数字就是货架号</text></view>
+  <view class="finder-example"><text class="mark">1</text>051 → <text class="mark">1</text>号货架</view>
+  <view class="guide-floor">
+    <movable-area scale-area class="guide-area">
+      <movable-view direction="all" scale scale-min="1" scale-max="2.5" class="guide-area">
+        <view class="guide-map">
+          <view class="aisle-left">
+            <view>6号<view class="rack-word">货架</view></view>
+            <view>2号<view class="rack-word">货架</view></view>
+          </view>
+          <view class="aisle-right">
+            <view>5号货架</view><view>4号货架</view><view>3号货架</view><view>1号货架</view>
+          </view>
+          <view class="landmark passage">过道</view>
+          <view class="landmark packing">打包台</view>
+          <view class="landmark entrance">大门</view>
+        </view>
+      </movable-view>
+    </movable-area>
+  </view>
+  <view class="guide-hint">从大门往里看 · 双指可放大地图</view>
+  <view class="finder-rule">同一货架的<text class="mark">货号从小到大排列</text></view>
+  <view class="finder-rule finder-range">例如1号货架：<text class="mark">1001～1999</text></view>
+  <view class="finder-bill">
+    <view class="bill-title">如何结算？</view>
+    <view class="bill-tip">选好商品后，打开购物车即可查看预计总价。</view>
+    <view class="bill-tip">小程序仅供选购，暂不支持在线支付和配送。</view>
+    <view class="bill-invite">请到店选购，联系店主结算。</view>
+  </view>
+  <template is="storeInfo" data="{{addressText:addressText,hasContact:hasContact}}"/>
+</view>

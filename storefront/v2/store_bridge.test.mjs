@@ -8,11 +8,33 @@ import { sha } from "./cloud_catalog.mjs";
 import { openPrivateStore } from "./cloud_store.mjs";
 import { inbox } from "./cloud_wishes.mjs";
 import { service } from "./cloud_service.mjs";
-import { tick, deliverOnce, notice } from "./store_bridge.mjs";
+import { tick, deliverOnce, notice, recordNotice } from "./store_bridge.mjs";
 import { storeSource } from "./store_source.mjs";
 import { createRequire } from "node:module";
 const at = Date.parse("2026-12-14T05:00:00Z"), day = "2026-12-14";
 const id = "p-" + "5".repeat(39);
+test("商城告警或恢复私信暂时失败时保留上次回执，下轮用同一键重试", async () => {
+  const keys = [];
+  const fail = async (_, key) => { keys.push(key); throw Error("offline"); };
+  const send = async (_, key) => keys.push(key);
+  const issue = {day, inspected:at, issues:["凌晨同步未通过或缺少回执"]};
+  const failed = await recordNotice(issue, {}, fail);
+  assert.equal(failed.noticeFailed, true);
+  assert.equal(failed.alert, undefined);
+  const sent = await recordNotice({...failed}, failed, send);
+  assert.equal(sent.noticeFailed, undefined);
+  assert.ok(sent.alert);
+  await recordNotice(issue, sent, send);
+  assert.deepEqual(keys, [sent.alert, sent.alert]);
+  const healthy = {day, inspected:at+60000, issues:[]};
+  const pending = await recordNotice(healthy, sent, fail);
+  assert.equal(pending.alert, sent.alert);
+  const recovered = await recordNotice(healthy, pending, send);
+  assert.equal(recovered.alert, "");
+  assert.equal(recovered.since, healthy.inspected);
+  assert.equal(keys.length, 4);
+  assert.equal(keys[2], keys[3]);
+});
 const bytes = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
 function packet(price, time=at, picture=bytes) {
   const hash = sha(picture);
@@ -80,6 +102,30 @@ test("同日新版、热切换、旧版本和损坏图片保护、健康与提�
   await notice(passed,{alert},send);
   assert.equal(messages.length,2);
   assert.equal((await request("/api/catalog?offset=0&offset=3")).status,400);
+});
+test("当天手动核准且私有桥健康才解除旧告警，恢复只送一次",async ()=>{
+  const stamp = Date.parse(day+"T18:27:00+08:00");
+  const key = sha("manual");
+  const health = {source:"store-v1",batch:day,updatedAt:stamp,cards:1,revision:key.slice(0,16)};
+  const local = async()=>({manual:true,day,at:stamp,cards:1});
+  const previous = {key,alert:"old"};
+  const opts = {now:stamp+1000,previous,local,catalogOnly:true,cloud:{poll:async()=>({health})},
+    daily:async()=>({day,status:"failed",recordedAt:stamp-1000})};
+  const result = await tick(opts);
+  assert.deepEqual(result.issues,[]);
+  const sent = [];
+  const recovered = await recordNotice(result,previous,async text=>sent.push(text));
+  await recordNotice(result,recovered,async text=>sent.push(text));
+  assert.equal(sent.length,1);
+  assert.match(sent[0],/手动.*恢复/);
+  assert.deepEqual((await tick({...opts,daily:async()=>null})).issues,[]);
+  for (const change of [
+    {daily:async()=>({day,status:"failed",recordedAt:stamp+1})},
+    {daily:async()=>({day,status:"unreadable"})},
+    {local:async()=>({...await local(),manual:false})},
+    {cloud:{poll:async()=>({health:{...health,fallback:true}})}},
+    {now:stamp+24*3600000,daily:async()=>null}
+  ]) assert.ok((await tick({...opts,...change})).issues.includes("凌晨同步未通过或缺少回执"));
 });
 test("已有失败回执立即提醒，尚未生成仅在北京时间四点起提醒，断连或通知失败不得报正常",async ()=>{
   const before = Date.parse("2026-12-14T03:15:00+08:00");
