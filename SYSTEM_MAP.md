@@ -1,5 +1,14 @@
 # 宠速星系统地图与脚本登记表
 
+- V1.0.1 朋友圈复验：下述分享构建和核验改用 share-1.0.1-r2/phone/，首包只保留。shelf_share.js 的朋友圈回调只用本地 shelf_share_timeline_400.jpg 的包内副本；单页导航避让，完整显示原好友图。测试核对图像规格和单页配置。仅本机微信工具 preview，不更改线上版本、好友卡片或经营数据。
+
+- V1.0.1 本地构建：node storefront/v2/shelf_share.mjs --build 从原顾客版模板、已核准联系人和压缩插画生成独立 outputs/xingban_shelf_candidate/share-1.0.1/phone/，不覆盖；--check 逐文件校验；node --test storefront/v2/shelf_share.test.mjs 模拟五页分享和商品落地。好友和群聊分享店铺或当前规格，朋友圈仅公开标题、方图及可选商品标识，单页模式只展示静态门店信息。无匿名云端读取、不带顾客信息、不写经营数据、不触发上传/提审/发布。原包、同步和云函数不变。
+- 线下物料：outputs/petstar_price_20261217/proof.html 使用既有插画和店主提供的正式公开小程序码本地打印，price-*-v101.pdf 分别为门口海报、扫码牌和查价贴，保留原校样、不上传码图、不覆盖、不自动清理，须真机试扫后送印。
+
+- 分享封面校样：以 storefront/miniprogram/brand.png 为角色参考，手动生成至 outputs/petstar_share_friends.png、petstar_share_timeline.png，文案及提示词见 outputs/petstar_share_prompts.txt。仅本机校样，不含小程序码、不接入或发布、不触发同步。
+
+- 第二阶段本机试排：outputs/petstar_price_20261217/proof.html 使用同目录 mascot.png 及原校样版式，浏览器选择正方形正式码仅作内存预览，1024 像素起允许按钮打印所选尺寸，本地手动保存 PDF。不得上传码图、使用体验码或未经试扫送印；不改线上版本。
+
 - 2026-12-18 美团下载任务列表默认折叠。work/meituan_inventory_export.mjs 供原定时、授权手动及日结导出，在获取下载历史和跟踪阶段仅对已识别的折叠标题展开，提交前须连续两次非空且任务一致；work/check_meituan_export.py 的 history_rows 同步适配只读复核。依赖原绑定浏览器，保留门店、唯一任务、下载及商品校验，不改导出权限、次数、锁、历史文件或账表，不自动重提失败批次。回归 work/test_meituan_export_evidence.mjs。
 
 - 2026-12-18 店主允许修复并恢复原商品同步及提醒。原 Petstar-CloudBase-Shelf → storefront/v2/shelf_private.mjs --watch 每 60 秒核对原 D 盘候选，outputs/xingban_shelf_private/watch.json 仅记心跳、阶段、批次时间、最近异常；暂时读取失败可重查，发现上传或函数暂存但无回执时停止写入等人工核对，禁止盲目重传。原 Petstar-CloudBase-Wishes 内 shelf_customer_sync.mjs follow 对照心跳、本机核准时间及 active.json，异常与恢复经原店主私信去重；本机完成不等于顾客端完成。只跟进已核准批次、原云函数和准入，不重导美团、不改任务定义、权限、前端及财务。回归：shelf_private.test.mjs、shelf_customer.test.mjs。
