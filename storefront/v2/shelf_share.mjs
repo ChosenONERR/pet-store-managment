@@ -44,12 +44,53 @@ export async function withSharing(original) {
     inject(key+".wxml",header,landing+'\n<block wx:else>\n'+header);
     files.set(key+".wxml",files.get(key+".wxml")+'\n</block>\n');
   }
+  files.set("mini/banners/gift.jpg",await asset("shelf_share_gift.jpg"));
+  files.set("mini/treats.jpg",await asset("shelf_share_treats.jpg"));
+  inject("mini/app.js","|| page.data.contactOpen","|| page.data.contactOpen || page.data.giftOpen");
+  const cat="猫条 ×2", dog="狗条 ×2";
+  const productSlide='<swiper-item wx:for="{{banners}}"';
+  inject("mini/pages/home.wxml",productSlide,`<swiper-item wx:if="{{hasContact}}" bindtap="showVisitGift" aria-role="button" aria-label="本期到店礼，${cat}，${dog}，猫狗都养两份都送，查看领取方式">
+      <image src="/banners/gift.jpg" mode="aspectFill"/>
+      <view class="gift-copy">
+        <view>加店主微信 · 每次到店可领</view>
+        <view class="gift-title">本期到店礼</view>
+        <view class="gift-list">${cat}　${dog}</view>
+        <text class="gift-link">不消费也能领  ›</text>
+      </view>
+    </swiper-item>
+    ${productSlide}`);
+  files.set("mini/pages/home.wxml",files.get("mini/pages/home.wxml")+`
+<view wx:if="{{giftOpen && !singlePage}}" class="gift-mask" bindtap="closeVisitGift" catchtouchmove="stopGiftTap">
+  <scroll-view scroll-y class="gift-panel" catchtap="stopGiftTap">
+    <view class="gift-inner">
+      <view class="gift-title">本期到店礼</view>
+      <image src="/treats.jpg" mode="widthFix" style="width:100%;display:block" aria-label="赠品示意图"/>
+      <view class="gift-pair"><text>养猫送${cat}</text><text>养狗送${dog}</text></view>
+      <view class="gift-both">猫狗都养？两份都送！</view>
+      <view class="gift-steps">① 加店主微信，已加过不用再加<view>② 在微信里发张自家宠物的照片</view>③ 每次到店免费领，不消费也能领</view>
+      <button class="gift-cta" bindtap="copyGiftWechat">复制店主微信号</button>
+      <view class="gift-close" aria-role="button" bindtap="closeVisitGift">继续逛逛</view>
+    </view>
+  </scroll-view>
+</view>`);
   const close='<view class="exit" bindtap="close">关闭</view>';
   inject("mini/pages/catalog.wxml",close,`<view class="share-tools">
       <button wx:if="{{detail && !opening}}" open-type="share" class="share-item">分享商品</button>
       ${close}
     </view>`);
   files.set("mini/app.wxss",files.get("mini/app.wxss")+`
+.gift-copy { position:absolute; left:5%; top:32rpx; font-size:23rpx; line-height:1.3; font-weight:600; color:#492711 }
+.gift-title { margin:10rpx 0; font-size:52rpx; font-weight:800; line-height:1.15 }
+.gift-list { font-size:32rpx; margin-bottom:15rpx }
+.gift-mask { position:fixed; inset:0; z-index:9999; background:rgba(28,17,7,.54); display:flex; justify-content:center; align-items:center }
+.gift-mask .gift-panel { width:640rpx; max-height:78vh; border-radius:36rpx; background:white; text-align:center }
+.gift-inner { padding:30rpx 36rpx 6rpx }
+.gift-pair { display:flex; justify-content:space-around; font-size:30rpx; font-weight:600 }
+.gift-both { margin:18rpx 0; color:#ad3516; font-weight:600 }
+.gift-steps { background:#fff7e3; text-align:left; padding:20rpx 24rpx; font-size:27rpx; line-height:1.9; border-radius:20rpx }
+.gift-inner .gift-cta { background:#ffcd28; color:#302112; width:100%; border-radius:50rpx; margin-top:26rpx; font-size:32rpx }
+.gift-close { padding:22rpx; color:#77553a }
+.gift-link { display:inline-block; font-size:23rpx; line-height:46rpx; border-radius:24rpx; padding:0 24rpx; background:#a93218; color:white }
 .share-tools { display:flex; flex:none; align-items:center; margin-bottom:12rpx }
 .share-tools .share-item,.sheet .share-tools .exit { color:#302112; padding:0 24rpx; width:auto; font-size:26rpx; line-height:64rpx; border-radius:32rpx; margin:0; font-weight:600 }
 .share-tools .share-item { background:#ffcd28 }
@@ -67,7 +108,7 @@ export async function withSharing(original) {
 }
 
 async function build() {
-  const dir=join(root,"share-1.0.1-r2","phone");
+  const dir=join(root,"share-1.0.1-r5","phone");
   const active=JSON.parse(await readFile(join(root,"active.json"),"utf8"));
   assert(active.access==="customers" && /^\d{13}-[a-f0-9-]{36}$/.test(active.phone));
   const original=await customerPhone(await settings(),"customers");

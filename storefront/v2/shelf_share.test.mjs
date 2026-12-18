@@ -9,7 +9,7 @@ const files=await withSharing(original);
 const id="p-"+"1".repeat(39), other="p-"+"2".repeat(39);
 const storeTitle="常平宠速星｜宠物用品，一站购齐";
 const pages=JSON.parse(files.get("mini/app.json")).pages;
-function phone(scene=1007) {
+function phone(scene=1007,owner) {
   const seen=new Map(), calls=[], tips=[], tabs=[];
   let app, page;
   const wx={
@@ -17,6 +17,7 @@ function phone(scene=1007) {
     switchTab:({url})=>tabs.push(url)
   };
   function load(name) {
+    if (owner && name==="mini/owner.js") return owner;
     if(seen.has(name)) return seen.get(name);
     const mod={exports:{}};
     const require=path=>load(posix.join(posix.dirname(name),path.replace(/\.js$/,""))+".js");
@@ -31,13 +32,43 @@ function phone(scene=1007) {
   app.onLaunch({scene});
   app.source={list:async()=>{calls.push("list");return {items:[],nextOffset:null};},
     detail:async key=>{calls.push(key);return key===id ? {id,name:"猫粮",spec:"2kg",inStock:true,originalPrice:28}:null;}};
-  return {app,calls,tips,tabs,open(route){
+  return {app,calls,tips,tabs,wx,open(route){
     load("mini/"+route+".js");
     page.setData=patch=>Object.assign(page.data,patch);
     return page;
   }};
 }
 
+test("首页到店礼先看规则，取消不复制，朋友圈不触发",()=>{
+  const {open,wx,app}=phone(1007,{phone:"mock",wechat:"test-shop",card:"/mock.png"});
+  const home=open("pages/home");
+  let copies=0;
+  wx.setClipboardData=({data})=>{assert.equal(data,"test-shop");copies++;};
+  home.showVisitGift();
+  assert(home.data.giftOpen && app.sheetOpen);
+  home.closeVisitGift();
+  assert(!home.data.giftOpen && !app.sheetOpen);
+  home.copyGiftWechat();
+  assert.equal(copies,0);
+  home.showVisitGift();
+  home.copyGiftWechat();
+  assert.equal(copies,1);
+  home.closeVisitGift();
+  app.singlePage=true;
+  home.showVisitGift();
+  assert(!home.data.giftOpen);
+  const markup=files.get("mini/pages/home.wxml");
+  assert.doesNotMatch(markup,/首次|任选|二选一/);
+  assert.match(markup,/养猫送猫条 ×2.*养狗送狗条 ×2/);
+  assert.match(markup,/两份都送/);
+  assert.match(markup,/每次到店免费领/);
+  assert.equal(files.get("mini/treats.jpg").readUInt16BE(),0xffd8);
+  const slider=markup.match(/<swiper [\s\S]*?<\/swiper>/)[0];
+  assert.match(slider,/<swiper-item wx:if="{{hasContact}}" bindtap="showVisitGift"[\s\S]*gift.jpg[\s\S]*wx:for="{{banners}}"/);
+  assert.equal(markup.match(/bindtap="showVisitGift"/g).length,1);
+  assert.equal(files.get("mini/banners/gift.jpg").readUInt16BE(),0xffd8);
+  assert.deepEqual(home.data.banners.map(b=>b.key),["snack","food","care"]);
+});
 test("五页好友和朋友圈使用独立本地封面，购物车、心愿、搜索及原始参数不出现在分享中",()=>{
   assert.equal(pages.length,5);
   for(const route of pages) {

@@ -1,5 +1,13 @@
 # 宠速星系统地图与脚本登记表
 
+- 到店礼 r5：storefront/v2/shelf_share.mjs --build/--check 现对应 share-1.0.1-r5/phone/；本地固定赠品，首页轮播点击显示通用插画与每次到店规则，shelf_share.js 仅点复制才写店主微信号，不读取剪贴板、收照片、核销、查库存或自动发布。shelf_share.test.mjs 覆盖弹窗、复制和单页隔离。原海报目录下 shop-v2-visit.html 使用新插画和原官方码排印同名 PDF；不印固定赠品，须上线后实扫再投放。
+
+- 门口查价海报：outputs/petstar_price_20261217/shop-v2-price.html 用本地浏览器排印同名 600×800 mm PDF，PNG 为校样；复用 shelf_share_friends.jpg 与店主提供的 1280 像素官方码，突出“多少钱？”，心愿引导改问进货需求。仅本地保留，旧版不覆盖，印前真机试扫，不改小程序。
+
+- V1.0.1 轮播版：下述 shelf_share.mjs --build/--check 现指向 share-1.0.1-r4/phone/，新增 shelf_share_gift.jpg，首页原轮播首帧触发到店礼说明，取消独立卡片；沿用 r3 联系方式和隐私边界，不自动上传或发布。outputs/petstar_price_20261217/shop-v2.html 仅本机排印 600×800 mm 查价海报，读取同级插画及店主提供的官方小程序码，浏览器输出独立 PDF；线下试扫后再印。
+
+- V1.0.1 到店礼复验：shelf_share.mjs --build/--check 本轮输出及核验 share-1.0.1-r3/phone/，沿用 r2 依赖。shelf_share.js 首页点击展示支架活动规则，明确确认后复用 contact.copyWechat 写剪贴板，照片仅由顾客自行发给店主微信。无拍照、上传、核销、经营数据写入或自动发布；活动变更须更新前端。沿用 shelf_share.test.mjs。
+
 - V1.0.1 朋友圈复验：下述分享构建和核验改用 share-1.0.1-r2/phone/，首包只保留。shelf_share.js 的朋友圈回调只用本地 shelf_share_timeline_400.jpg 的包内副本；单页导航避让，完整显示原好友图。测试核对图像规格和单页配置。仅本机微信工具 preview，不更改线上版本、好友卡片或经营数据。
 
 - V1.0.1 本地构建：node storefront/v2/shelf_share.mjs --build 从原顾客版模板、已核准联系人和压缩插画生成独立 outputs/xingban_shelf_candidate/share-1.0.1/phone/，不覆盖；--check 逐文件校验；node --test storefront/v2/shelf_share.test.mjs 模拟五页分享和商品落地。好友和群聊分享店铺或当前规格，朋友圈仅公开标题、方图及可选商品标识，单页模式只展示静态门店信息。无匿名云端读取、不带顾客信息、不写经营数据、不触发上传/提审/发布。原包、同步和云函数不变。

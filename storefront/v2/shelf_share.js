@@ -1,6 +1,6 @@
 // Only included in the customer phone build. Never pass through a page query.
 const { idPattern } = require("./source");
-const { store } = require("./contact");
+const { store, copyWechat } = require("./contact");
 const title = "常平宠速星｜宠物用品，一站购齐";
 const slogan = "正品可查，用心守护每一份陪伴。";
 
@@ -13,6 +13,21 @@ function register(route, page) {
     valid(data.detail?.id) && data.detail.name ? data.detail : null;
   Page({
     ...page,
+    ...(route === "home" ? {
+      showVisitGift() {
+        if (!this.data.hasContact || getApp().singlePage) return;
+        this.setData({giftOpen:true});
+        getApp().overlay(true);
+      },
+      closeVisitGift() {
+        this.setData({giftOpen:false});
+        getApp().overlay(false);
+      },
+      copyGiftWechat() {
+        if (this.data.giftOpen && !getApp().singlePage) copyWechat();
+      },
+      stopGiftTap() {}
+    } : {}),
     onLoad(options) {
       const app = getApp();
       if (app.singlePage) {
