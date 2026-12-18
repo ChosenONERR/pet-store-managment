@@ -1,5 +1,13 @@
 # 宠速星系统地图与脚本登记表
 
+- 2026-12-18 美团下载任务列表默认折叠。work/meituan_inventory_export.mjs 供原定时、授权手动及日结导出，在获取下载历史和跟踪阶段仅对已识别的折叠标题展开，提交前须连续两次非空且任务一致；work/check_meituan_export.py 的 history_rows 同步适配只读复核。依赖原绑定浏览器，保留门店、唯一任务、下载及商品校验，不改导出权限、次数、锁、历史文件或账表，不自动重提失败批次。回归 work/test_meituan_export_evidence.mjs。
+
+- 2026-12-18 店主允许修复并恢复原商品同步及提醒。原 Petstar-CloudBase-Shelf → storefront/v2/shelf_private.mjs --watch 每 60 秒核对原 D 盘候选，outputs/xingban_shelf_private/watch.json 仅记心跳、阶段、批次时间、最近异常；暂时读取失败可重查，发现上传或函数暂存但无回执时停止写入等人工核对，禁止盲目重传。原 Petstar-CloudBase-Wishes 内 shelf_customer_sync.mjs follow 对照心跳、本机核准时间及 active.json，异常与恢复经原店主私信去重；本机完成不等于顾客端完成。只跟进已核准批次、原云函数和准入，不重导美团、不改任务定义、权限、前端及财务。回归：shelf_private.test.mjs、shelf_customer.test.mjs。
+
+- 2026-12-18 心愿告警区分巡检不可用与单条转交未确认。storefront/v2/shelf_wish_queue.mjs --watch 读取原云端目录，原 status.json 仅增最近失败时间、阶段和告警类型；首次巡检失败按原 60 秒重查，连续失败才私信，转交失败或运行时缺失立即告警。仅通知成功的故障发恢复提醒。不改云端、表格、任务定义或重放。回归测试 shelf_customer.test.mjs，进程重新加载后生效。
+
+- 2026-12-18 后台与优惠券讨论记录见 design/mini_store_tasks.md，已暂停，仅文档，无运行入口、数据写入或部署。
+
 ## 2026-12-17 顾客版真机通过 · 提审前核对
 
 - 店主确认顾客版验收通过。只读检查公众平台账号设置、服务类目和版本管理，核对 `storefront/v2/shelf_review.mjs` 及心愿输入、转交范围，记录见 `design/mini_store_tasks.md` 最新交接。备案、认证及现有类目已通过；隐私指引明细、用户生成内容声明与备案展示待核。未接受协议、改配置、上传、提审、发布或新增真实留言。

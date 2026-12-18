@@ -21,6 +21,12 @@ return true;
 HISTORY = GUARD + r"""
 const modal = [...d.querySelectorAll('.roo-modal')].find(m=>m.innerText.includes('新增下载文件'));
 const rows = [...(modal?.querySelectorAll('tbody tr') || [])];
+if (!rows.length) {
+    const title = modal?.querySelector('p[class*="Download-history_title"]');
+    if (title?.innerText.trim() === '下载任务列表' && title.querySelector('.roo-icon-chevron-down-new')
+        && !title.closest('button,a')) title.click();
+    return [];
+}
 const result = [];
 for (const row of rows) {
     const cells = [...row.querySelectorAll('td')].map(c=>c.innerText.trim());

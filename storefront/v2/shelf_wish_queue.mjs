@@ -143,12 +143,20 @@ export async function health(previous,result,now,notify=notifyOwner) {
   const problem=result.failed>0;
   const since=previous.since || now;
   const state={at:now,...result,since:problem?since:null,alerted:!!previous.alerted};
-  if (problem!==state.alerted) {
+  if(result.unavailable)state.lastCheckFailure={at:now,stage:result.stage};
+  else if(previous.lastCheckFailure)state.lastCheckFailure=previous.lastCheckFailure;
+  const transient=result.unavailable && !result.runtimeMissing;
+  if(transient && !previous.failed && !state.alerted)return state;
+  const kind=result.runtimeMissing?"runtime":transient?"check":"delivery";
+  if(state.alerted)state.alertKind=previous.alertKind;
+  if (problem!==state.alerted || (problem && kind!=="check" && state.alertKind!==kind)) {
     const text=result.runtimeMissing?"顾客心愿转交暂停：电脑无法启动 PowerShell 7。恢复后将自动重试，无需重新提交。":
-      problem?"顾客心愿转交异常，已保留待处理记录。请检查登录状态和飞书回执，勿重复发送。":"顾客心愿转交检查已恢复正常。";
+      transient?"心愿自动检查连续未通过（"+result.stage+"），暂时无法确认有无待处理留言。系统将自动重试，请勿重发。":
+      problem?"有 "+result.failed+" 条心愿未确认转交，请核对飞书表格和私信回执，勿重复发送。":"顾客心愿转交检查已恢复正常。";
     try {
-      await notify(text,"wishes-"+since+(problem?"-problem":"-ok"));
+      await notify(text,"wishes-"+since+(problem?"-"+kind:"-ok"));
       state.alerted=problem;
+      state.alertKind=problem?kind:null;
     } catch { state.noticeFailed=true; state.since=since; }
   }
   return state;
@@ -174,19 +182,23 @@ async function watch(cfg) {
   // Stay alive, but never process a row before a successful bound check.
   let checked=0,root,checks;
   for(;;) {
-    let result;
+    let result,stage="存储权限";
     try {
       if(!checks || Date.now()-checked>=300000 || Date.now()<checked) {
         const observed=await storageRoot(cfg);
         if(root)ensure(observed===root);
         root=observed;
+        stage="接收程序及云函数";
         checks=await worker(cfg);
         checked=Date.now();
       }
-      result=await drain(checks);
+      result=await drain({...checks,list:folder=>{
+        stage=folder==="incoming"?"收件列表":"确认列表";
+        return checks.list(folder);
+      }});
     } catch (err) {
       checks=null;
-      result={failed:1,unavailable:true};
+      result={failed:1,unavailable:true,stage};
       if(err.message==="wish_runtime_missing")result.runtimeMissing=true;
     }
     state=await health(state,result,Date.now());

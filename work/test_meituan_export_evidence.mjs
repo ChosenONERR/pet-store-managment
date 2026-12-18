@@ -15,6 +15,25 @@ function row(id, status = '生成成功') {
 }
 const before = [row(oldId)];
 const after = [row(freshId), ...before];
+
+test('折叠历史仅展开标题，等待非空且连续稳定；不操作其他按钮，空历史拒绝提交', async () => {
+  const src = readFileSync(new URL('./meituan_inventory_export.mjs', import.meta.url),'utf8');
+  let clicks=0, collapsed=true;
+  const title={innerText:'下载任务列表', closest:()=>null,
+    querySelector:s=>s==='.roo-icon-chevron-down-new' && collapsed,
+    click(){clicks++; collapsed=false;}};
+  const modal={querySelector:s=>s.includes('Download-history_title') ? title : null};
+  const samples=[[],before,after,after];
+  const env=vm.createContext({modal, sleep:async()=>{},exportModalExpression:x=>x,
+    evaluate:async(_,x)=>vm.runInContext(x,env),getExportTasks:async()=>samples.shift()||[]});
+  vm.runInContext(src.slice(src.indexOf('async function expandHistory'),src.indexOf('async function clickCreateExport')),env);
+  assert.equal(await env.snapshotHistory('offline'),after);
+  assert.equal(clicks,1);
+  collapsed=true;
+  title.innerText='新增下载文件';
+  await assert.rejects(env.snapshotHistory('offline'),/未提交导出/);
+  assert.equal(clicks,1);
+});
 const submitted = { receipt: submissionFacts({ data: { taskId: freshId, shopId: shop, scope: 'all_products' } }),
   pageProducts: 1084, dialogProducts: 1084 };
 const select = (rows, s = submitted) => selectDownload(before, rows, s, 100000);

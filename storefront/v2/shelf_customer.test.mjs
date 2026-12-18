@@ -7,9 +7,41 @@ import {trialFiles} from "./shelf_trial.mjs";
 import {sha,checkManifest} from "./cloud_catalog.mjs";
 import queue from "./shelf_wish_queue.cjs";
 import {drain,health,prepareShell} from "./shelf_wish_queue.mjs";
-import {needsSync} from "./shelf_customer_sync.mjs";
+import {needsSync,catalogHealth} from "./shelf_customer_sync.mjs";
 import {restrictedRoutes} from "./shelf_review.mjs";
 import basket from "../miniprogram/basket.js";
+
+test("商城跟进：旧回执尚未过期也要发现停机，不能把本机成功当顾客端成功",async()=>{
+  const log=[];
+  const send=async text=>log.push(text);
+  const now=1000000;
+  const snapshot={local:99,active:88,watch:{at:now},cards:669};
+  let state=await catalogHealth({},snapshot,now,send);
+  assert(state.pending && !state.alerted);
+  state=await catalogHealth(state,{...snapshot,watch:{at:now+300000}},now+300000,send);
+  assert(state.alerted);
+  assert.match(log[0],/未跟上/);
+  state=await catalogHealth(state,snapshot,now+360000,send);
+  assert.equal(log.length,1);
+  state=await catalogHealth(state,{...snapshot,active:99},now+360000,send);
+  assert.equal(log.length,1);
+  state=await catalogHealth(state,{...snapshot,active:99,watch:{at:now+360000}},now+360000,send);
+  assert.match(log[1],/恢复.*669/);
+  assert(!state.alerted && !state.failed && !state.pending);
+});
+test("商品巡检：心跳过期即使批次未变也要通知；飞书未确认时沿用同一通知编号",async()=>{
+  const keys=[];
+  const snapshot={local:99,active:99,watch:{at:5}};
+  const state=await catalogHealth({},snapshot,400000,async (text,key)=>{keys.push(key);throw Error();});
+  assert(state.noticeFailed && !state.alerted);
+  const next=await catalogHealth(state,snapshot,460000,async(text,key)=>{
+    assert.match(text,/心跳/);
+    keys.push(key);
+  });
+  assert(next.alerted && !next.noticeFailed);
+  assert.equal(keys.length,2);
+  assert.equal(keys[0],keys[1]);
+});
 
 test("只跟随更新的批次；已处理批次、倒退和同时间不同价格清单不重发",()=>{
   const prev={at:10,revision:sha("v1")};
@@ -180,6 +212,22 @@ test("登录任务缺少 pwsh：跳过不可用版本，重复检查不累加路
   const messages=[];
   await health({},{failed:1,runtimeMissing:true},1,async msg=>messages.push(msg));
   assert.match(messages[0],/PowerShell 7/);
+});
+
+test("单次云检查超时不发异常和恢复，连续异常留阶段，真实转交失败仍立即报",async()=>{
+  const messages=[];
+  const notify=async msg=>messages.push(msg);
+  const failure={failed:1,unavailable:true,stage:"收件列表"};
+  const first=await health({},failure,1,notify);
+  const ok=await health(first,{failed:0},2,notify);
+  assert.deepEqual(messages,[]);
+  assert.equal(ok.lastCheckFailure.stage,"收件列表");
+  const repeated=await health(first,failure,3,notify);
+  assert.match(messages[0],/收件列表/);
+  await health(repeated,{failed:1},4,notify);
+  assert.match(messages[1],/未确认转交/);
+  await health(first,{failed:1},5,notify);
+  assert.equal(messages.length,3);
 });
 
 test("异常提醒去重、失败再试、恢复后通知",async()=>{

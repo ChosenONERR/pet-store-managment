@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import crypto from "node:crypto";
-import { accept, bundle, projection, privateAccess, verifyPrivateFunction } from "./shelf_private.mjs";
+import { accept, bundle, projection, privateAccess, verifyPrivateFunction, watchCycle, unconfirmedWrite } from "./shelf_private.mjs";
 import { reader } from "./shelf_reader.mjs";
 import { sha } from "./cloud_catalog.mjs";
 import { trialFiles } from "./shelf_trial.mjs";
@@ -10,6 +10,29 @@ import { trialFiles } from "./shelf_trial.mjs";
 const appid="wx"+"c".repeat(16),env="xingban-pet-"+"b".repeat(17);
 const context={APPID:appid,OPENID:"fake",ENV:env};
 const cfg={appid,env,member:sha([appid,env,context.OPENID].join(":"))};
+test("读取短暂中断不退出；恢复后保留失败阶段，不存异常正文",async()=>{
+  const states=[];
+  const save=async state=>states.push(state);
+  const failed=await watchCycle({},async stage=>{
+    await stage("读取候选");
+    throw Error("sensitive");
+  },save);
+  assert.equal(failed.failed,true);
+  assert.equal(failed.lastFailure.stage,"读取候选");
+  const ok=await watchCycle(failed,async stage=>{await stage("核对回执",123);},save);
+  assert.equal(ok.failed,false);
+  assert.equal(ok.batch,123);
+  assert.deepEqual(ok.lastFailure,failed.lastFailure);
+  assert.equal(states.at(-1),ok);
+  assert(!JSON.stringify(states).includes("sensitive"));
+});
+test("只有准备文件可续；云写入无回执禁止自动重放",()=>{
+  assert(!unconfirmedWrite(["prepared.json","upload"]));
+  for(const marker of ["upload.started","functions"]){
+    assert(unconfirmedWrite([marker]));
+    assert(!unconfirmedWrite([marker,"receipt.json"]));
+  }
+});
 test("空模板、意外触发器和未拒绝访问都不能作为部署成功回执",async()=>{
   const fn={Status:"Active",Type:"Event",Handler:"index.main",Triggers:[],CodeInfo:"entry"};
   const verify=(changes,ret={denied:true})=>verifyPrivateFunction(async cmd=>

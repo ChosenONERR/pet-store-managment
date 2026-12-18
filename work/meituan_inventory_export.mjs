@@ -286,6 +286,7 @@ function parseMeituanTaskTime(value) {
 }
 
 async function refreshExportTasks(targetId) {
+  await expandHistory(targetId);
   const refreshed = await evaluate(targetId, `(() => {
     const root = document.querySelector('#hashframe')?.contentDocument;
     if (!root) return false;
@@ -332,15 +333,29 @@ async function ensureExportDialog(targetId) {
   throw lastError || new Error('Could not open the inventory export dialog');
 }
 
+// Only the collapsed history header, never the export or download controls.
+async function expandHistory(targetId) {
+  await evaluate(targetId, exportModalExpression(`(() => {
+    const title = modal.querySelector('p[class*="Download-history_title"]');
+    if (title?.innerText.trim() !== '下载任务列表' || !title.querySelector('.roo-icon-chevron-down-new') ||
+        modal.querySelector('tbody tr') || title.closest('button,a')) return false;
+    title.click();
+    return true;
+  })()`));
+}
+
 async function snapshotHistory(targetId) {
   // A not-yet-loaded table must not turn an old successful row into a new task.
-  const first = await getExportTasks(targetId);
-  await sleep(900);
-  const second = await getExportTasks(targetId);
   const keys = rows => JSON.stringify(rows.map(row => row.id || row.key));
-  if (!second.length || keys(first) !== keys(second))
-    throw new Error('下载历史未加载或仍在变化，未提交导出');
-  return second;
+  let previous = [];
+  for (let i = 0; i < 12; i++) {
+    if (!previous.length) await expandHistory(targetId);
+    const rows = await getExportTasks(targetId);
+    if (rows.length && keys(previous) === keys(rows)) return rows;
+    previous = rows;
+    await sleep(900);
+  }
+  throw new Error('下载历史未加载或仍在变化，未提交导出');
 }
 
 async function clickCreateExport(targetId) {

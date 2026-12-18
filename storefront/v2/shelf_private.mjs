@@ -1,5 +1,5 @@
 // Independent developer preview. Only checked display projections cross this boundary.
-import { readFile, writeFile, mkdir, lstat, readdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, lstat, readdir, rename } from "node:fs/promises";
 import { join, dirname, resolve, basename } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -52,7 +52,7 @@ export function accept(c, previous, historicalDay, now=Date.now()) {
     "批次超过时限");
   return true;
 }
-async function loadCandidate() {
+export async function loadCandidate() {
   // Run the reviewed projection at its original location, so relative image caches resolve.
   for (const file of ["store_bridge.mjs","data.mjs","cloud_catalog.mjs","shop_index.mjs","sync_transfer.mjs"]) {
     check(await bytes(join(here,file))===await bytes(join(site,"storefront/v2",file)),"业务投影版本已变");
@@ -225,7 +225,10 @@ export async function storageRoot(cfg) {
   check(privateAccess(await tcb(cfg,"storage rules get")),"云存储未确认仅管理员可读写");
   return "cloud://"+cfg.env+"."+bucket+"/shelfPrivate";
 }
-async function receipts() {
+export function unconfirmedWrite(entries) {
+  return !entries.includes("receipt.json") && (entries.includes("upload.started") || entries.includes("functions"));
+}
+async function receipts(watching=false) {
   const batches=join(base,"batches");
   const dirs=await readdir(batches,{withFileTypes:true}).catch(err=>{
     if(err.code!=="ENOENT")throw err;
@@ -236,6 +239,7 @@ async function receipts() {
     if (!item.isDirectory() || !/^\d{13}-[a-f0-9]{32}$/.test(item.name)) continue;
     const directory=join(batches,item.name);
     const entries=await readdir(directory);
+    if(watching && unconfirmedWrite(entries))throw Error("存在未确认云端写入");
     if (entries.includes("receipt.json")) passed.push(await json(join(directory,"receipt.json")));
     else if (entries.includes("prepared.json")) pending.push({directory,info:await json(join(directory,"prepared.json"))});
   }
@@ -310,10 +314,13 @@ async function deploy(cfg,root,batch,view) {
   await create(join(directory,"receipt.json"),JSON.stringify({...info,root}));
   console.log("私测部署命令完成，需微信端核对",info.day,info.cards);
 }
-async function sync(mode,day) {
+async function sync(mode,day,stage=async()=>{}) {
   const cfg=await settings();
+  await stage("读取候选");
   const c=await loadCandidate();
-  const {previous,pending}=await receipts();
+  await stage("核对回执",c.at);
+  const {previous,pending}=await receipts(mode==="--watch");
+  if(mode==="--watch")check(previous,"首次部署须手动核对");
   if(day)check(c.day===day,"需重新核对指定日期");
   if(mode==="--mini") {
     check(previous?.edition===3 && previous.at===c.at && previous.day===day &&
@@ -334,6 +341,7 @@ async function sync(mode,day) {
     if(!day || (previous.edition||1)>=3 || previous.day!==day) return;
     check(Date.now()-c.at<=30*3600000,"批次超过时限");
   }
+  await stage("校验本机商品包");
   await prepareMini(cfg);
   const batch=pending.find(p=>p.info.edition===3 && p.info.at===c.at) ?? await prepare(c,previous);
   if(mode==="--prepare"){
@@ -345,19 +353,45 @@ async function sync(mode,day) {
     console.log("已回读私测包",c.day,c.cards,keys.length);
     return;
   }
+  await stage("核对存储");
   const root=await storageRoot(cfg);
   const view=projection(await c.packet());
+  await stage("上传及回读图片");
   await upload(cfg,root,batch,previous,view);
+  await stage("更新并验证商品函数");
   await deploy(cfg,root,batch,view);
+}
+const watchPath=join(base,"watch.json");
+async function saveWatch(state) {
+  await writeFile(watchPath+".next",JSON.stringify(state),{flush:true});
+  await rename(watchPath+".next",watchPath);
+}
+export async function watchCycle(previous,runCycle,save=saveWatch) {
+  const state={lastFailure:previous.lastFailure,stage:"核对配置"};
+  try {
+    await runCycle(async (stage,batch)=>{
+      state.stage=stage;
+      if(batch)state.batch=batch;
+      if(stage!=="读取候选" && stage!=="核对回执")await save({...state,at:Date.now()});
+    });
+    state.failed=false;
+    state.stage="已核验";
+  } catch {
+    state.failed=true;
+    state.lastFailure={stage:state.stage,at:Date.now()};
+  }
+  state.at=Date.now();
+  await save(state);
+  return state;
 }
 async function main() {
   const [mode,day,...rest]=process.argv.slice(2);
   check(!rest.length && (mode==="--watch" ? !day : ["--mini","--prepare","--deploy","--verify"].includes(mode) &&
     /^\d{4}-\d{2}-\d{2}$/.test(day)),"需要指定验收批次");
   if(mode!=="--watch")return sync(mode,day);
-  check((await receipts()).previous,"首次部署须手动核对");
+  let state=await json(watchPath).catch(e=>{if(e.code==="ENOENT")return {};throw e;});
   while(true) {
-    await sync(mode);
+    state=await watchCycle(state,stage=>sync(mode,undefined,stage));
     await sleep(60000);
   }
 }
