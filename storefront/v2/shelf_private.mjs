@@ -67,6 +67,12 @@ export async function settings() {
     cfg.env===probe.env && /^xingban-pet-[a-z0-9]{17}$/.test(cfg.env) && digest(cfg.member),"内测项目不匹配");
   return cfg;
 }
+// xml2js allows sax >=0.6.0. sax 2 requires Node 22; both catalog functions run on 16.
+export function catalogPackage(manifest) {
+  const sax="1.8.1";
+  return JSON.stringify({...manifest,dependencies:{...manifest.dependencies,sax},
+    overrides:{...manifest.overrides,sax}});
+}
 export async function bundle(cfg) {
   const {appid,env}=cfg;
   const files=await build({appid,env});
@@ -88,6 +94,7 @@ export async function bundle(cfg) {
   for (const file of ["cloud_catalog.mjs","shop_index.mjs","shelf_reader.mjs","package.json"])
     server.set(file,files.get("functions/shelf/"+file));
   server.set("index.js",await bytes(join(here,"shelf_private.cjs")));
+  server.set("package.json",catalogPackage(JSON.parse(server.get("package.json"))));
   return {mini,server,trial};
 }
 async function prepareMini(cfg) {

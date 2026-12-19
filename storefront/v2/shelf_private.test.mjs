@@ -65,6 +65,9 @@ test("真实批次拒绝倒退和过期，指定历史日期仅限首次私测",
 });
 test("私有货架：五页，限制身份，图集签名与库存隔离",async ()=>{
   const {mini,server,trial}=await bundle(cfg);
+  const manifest=JSON.parse(server.get("package.json"));
+  assert.equal(manifest.dependencies.sax,"1.8.1");
+  assert.equal(manifest.overrides.sax,"1.8.1");
   for (const [k,data] of mini) {
     if (!["mini/source.js","mini/pages/catalog.wxml","mini/pages/home.wxml","project.config.json"].includes(k))
       assert.deepEqual(data,trial.get(k));

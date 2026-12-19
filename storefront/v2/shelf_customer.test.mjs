@@ -114,6 +114,9 @@ test("同一热实例连续服务两位顾客；切换身份、伪造白名单�
   const info={edition:3,revision:sha(raw),day:doc.date,at:Date.now(),root:cfg.bucket+"/shelfPrivate",
     images:Object.fromEntries([...checkManifest(doc).keys()].map(k=>[k,"b".repeat(32)]))};
   const files=await functionsFor(cfg,info,raw,{mode:"customers"});
+  const manifest=JSON.parse(files.get("functions/shelfCustomer/package.json"));
+  assert.equal(manifest.dependencies.sax,"1.8.1");
+  assert.equal(manifest.overrides.sax,"1.8.1");
   const config=JSON.parse(files.get("functions/shelfCustomer/customer.json"));
   assert(!files.has("functions/shelfWish/catalog.json"));
   assert(!files.get("functions/shelfWish/index.js").includes("../miniprogram"));

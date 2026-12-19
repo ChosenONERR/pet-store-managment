@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { build } from "./shelf_build.mjs";
-import { settings } from "./shelf_private.mjs";
+import { settings, catalogPackage } from "./shelf_private.mjs";
 import { sha, digest, checkManifest } from "./cloud_catalog.mjs";
 
 const read = name => readFile(new URL(name,import.meta.url),"utf8");
@@ -98,6 +98,7 @@ export async function functionsFor(cfg,info,raw,access) {
         files.set(base+"index.js",await customerWishEntry());
       }
     } else {
+      files.set(base+"package.json",catalogPackage(JSON.parse(files.get(base+"package.json"))));
       files.set(base+"customer.json",JSON.stringify({...shared,images,revision:info.revision,root:info.root,updatedAt:info.at}));
       files.set(base+"catalog.json",raw);
       files.set(base+"index.js",(access.mode==="customers"?"// Customer catalog: ":"// Member catalog: ")+sha(JSON.stringify([info.at,info.revision,images,shared]))+"\n"+await read("shelf_customer.cjs"));

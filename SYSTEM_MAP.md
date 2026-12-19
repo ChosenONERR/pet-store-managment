@@ -1,5 +1,7 @@
 # 宠速星系统地图与脚本登记表
 
+- 2026-12-19 商品函数依赖修复：原商品任务 storefront/v2/shelf_private.mjs bundle 与 shelf_customer.mjs functionsFor 共用 catalogPackage，在两个商品包的 package.json 直接固定并覆盖 xml2js 间接依赖 sax 为 1.8.1，避免远程安装拉入要求 Node 22 的 2.0.0。仅使用已核准批次；不改变心愿包、运行时、准入或美团导出。中断批次须先比对云端包、回读图及拒绝测试，不得重放或手填成功。验证：shelf_private.test.mjs、shelf_customer.test.mjs。
+
 - 到店礼 r5：storefront/v2/shelf_share.mjs --build/--check 现对应 share-1.0.1-r5/phone/；本地固定赠品，首页轮播点击显示通用插画与每次到店规则，shelf_share.js 仅点复制才写店主微信号，不读取剪贴板、收照片、核销、查库存或自动发布。shelf_share.test.mjs 覆盖弹窗、复制和单页隔离。原海报目录下 shop-v2-visit.html 使用新插画和原官方码排印同名 PDF；不印固定赠品，须上线后实扫再投放。
 
 - 门口查价海报：outputs/petstar_price_20261217/shop-v2-price.html 用本地浏览器排印同名 600×800 mm PDF，PNG 为校样；复用 shelf_share_friends.jpg 与店主提供的 1280 像素官方码，突出“多少钱？”，心愿引导改问进货需求。仅本地保留，旧版不覆盖，印前真机试扫，不改小程序。
