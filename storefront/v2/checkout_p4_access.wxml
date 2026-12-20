@@ -1,0 +1,24 @@
+<view class="order-page">
+  <view class="lead">{{owner?'核对新微信':'验收微信登记'}}</view>
+  <view class="hint">仅本次双微信验收 · 模拟商品 · 不会扣款</view>
+  <view class="notice" wx:if="{{message}}">{{message}}</view>
+  <view class="paper" wx:if="{{ready}}">
+    <block wx:if="{{customer || (owner && closed)}}">
+      <view class="strong">{{owner?'已确认验收顾客':'店主已确认你的微信'}}</view>
+      <button bindtap="enter">{{owner?'代客选货':'回首页试领优惠券'}}</button>
+    </block>
+    <block wx:elif="{{owner}}">
+      <view class="strong">请先让顾客申请登记</view>
+      <view class="hint">核对对方从微信发来的短语，再点对应申请。没有匹配项时请勿确认。</view>
+      <button wx:for="{{applications}}" wx:key="*this" data-phrase="{{item}}" bindtap="approve">核对「{{item}}」</button>
+    </block>
+    <view wx:elif="{{closed}}">本次名额已确认，当前微信不能参与。</view>
+    <block wx:elif="{{phrase}}">
+      <view>请在原微信聊天中把这个登记短语告诉店主</view>
+      <view class="notice lead">{{phrase}}</view>
+      <view class="hint">店主确认后刷新即可。</view>
+    </block>
+    <button wx:else bindtap="register" disabled="{{busy}}">申请登记当前微信</button>
+  </view>
+  <view class="secondary" bindtap="refresh">{{busy?'正在核对…':'刷新登记状态 ↻'}}</view>
+</view>

@@ -1,5 +1,7 @@
 # 宠速星系统地图与脚本登记表
 
+- P4 双微信验收：storefront/v2/checkout_p4_live.mjs 仅用于店主授权的单批独立部署与预览，不可盲目重跑。依赖微信 CLI、CloudBase、原店主名片和身份核验；outputs/checkout_p4_live01/ 只留本机。checkout_p4_access.* 主动申请、店主核对新顾客，checkout_p4_cloud* 和 checkout_p4.js 由 shelf_caller.cjs 核对请求身份，使用固定模拟商品、全店试用券，限时读写 checkout_p4_trial01 的批次状态，处理 15 分钟代选、锁券、模拟付款与双端订单查询。只限 checkoutP4Trial 两小时事件验收；不沿用旧顾客、不真实扣款、不接库存、财务、生产或旧验收数据，禁止私自续期及入库验收材料。
+
 - P4 本机第一段：node storefront/v2/checkout_p4_phone.mjs 基于 P3 游客包、withWorkbench、sample、checkout_unit、模拟钱包及 quote 构建 outputs/checkout_p4_demo_<随机串>/；checkout_p4_page.* 只从模拟购物车和工作台进入，checkout_p4.js 按宿主指定的虚构身份在进程内处理配对、核价、锁券、关单和模拟付款。checkout_p4.test.mjs 离线验证。仅读虚构商品、独立本地模拟券与勾选项，不改个人购物车、生产包、云数据、库存或财务。禁止用演示身份和模拟付款接真实交易、上传、自动清理或作为到账凭证。
 
 - P3 券卡复验：storefront/v2/checkout_coupon_phone.mjs、checkout_coupon_wallet.js、checkout_coupon_page.* 与 checkout_p3_phone.mjs 在验收包和离线包内组装横滑券卡、个人未过期券角标、购物车与复制清单统一抵扣。首页和购物车按本机模拟钱包或原限时店主函数读取，试领仍走原入口，复制仅写剪贴板，禁止核销和支付。checkout_coupons.test.mjs 覆盖勾选、金额及双入口。checkout_p3_live.mjs coupons-cards 依赖微信 CLI、原函数和名片校验，仅新建 outputs/checkout_p3_coupon01/cards/phone 与本机预览；不可盲目重跑，不续期、部署或改云数据。

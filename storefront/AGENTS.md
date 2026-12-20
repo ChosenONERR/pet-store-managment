@@ -1,5 +1,7 @@
 # 顾客找货页
 
+- P4 双微信独立验收：v2/checkout_p4_cloud*、checkout_p4_live.mjs 与 checkout_p4_access.* 用于本批唯一 checkoutP4Trial 和 checkout_p4_trial01，outputs/checkout_p4_live01/ 按 server/functions、phone、本机预览分放，不覆盖、不自动清理、不入库、不输出授权详情。两小时限时，使用原店主和新微信主动申请、店主逐次核对的单一顾客，不复用旧访客。验收函数只通过调用上下文鉴权、读取同批虚构商品并按版本条件写模拟订单与券；禁止上传游客适配器、客户端指定角色、接真实支付、经营数据或修改其他服务。
+
 - P4 本机第一段：v2/checkout_p4* 仅作虚构商品、双方配对、订单与券占用的游客演示及离线测试。checkout_p4_phone.mjs 只新建 outputs/checkout_p4_demo_<随机串>/，按微信游客工程 project.config.json、mini/ 组织，输出不覆盖、不自动清理、不入库、不上传。角色切换、短语和模拟支付只能在此离线演练使用，订单与锁券只在进程内，禁止打入真实微信包、接交易、写库存或部署。
 
 - P3 第四段：v2/checkout_coupon* 放全店券规则、店主界面、模拟领券、离线小程序及测试。checkout_start.cmd 的登录后本机模拟操作仅在 outputs/checkout_p3_coupons/ 独占追加 vN.json，包含配置及虚构顾客领取记录，停止后保留，不自动删除、不入库。离线工程仅取券配置，不取电脑领取记录；仅用隔离的模拟钱包，不接真实身份、支付或核销。商品轮播允许自定义纯文本搜索词，不允许外部链接或任意页面跳转；已部署的旧验收函数和历史包不改。

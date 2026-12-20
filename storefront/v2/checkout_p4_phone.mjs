@@ -47,11 +47,24 @@ const session=require("./checkout_p4").rehearsal({owner:"seller",catalog:()=>bat
 module.exports.seller=e=>session.handle("seller",e);
 module.exports.buyer=e=>session.handle(user,e);
 `);
+  installEntries(files,false);
+  for(const [key,body] of files)if(key.endsWith(".js"))new Function(body);
+  assert([...files.values()].reduce((size,v)=>size+Buffer.byteLength(v),0)<2*1024*1024);
+  return files;
+}
+
+export function installEntries(files,cloud){
+  function edit(key,from,to){
+    const path="mini/"+key,source=files.get(path);
+    assert.equal(source.split(from).length,2,key);
+    files.set(path,source.replace(from,()=>to));
+  }
   edit("pages/workbench.wxml",'<view class="future">代客选货 · P4 开放　　暂停发券 · P3 开放</view>',
     '<button bindtap="pick">代客选货</button>');
   edit("pages/workbench.js","  async onShow() {",`  pick(){if(this.data.ready)wx.navigateTo({url:"/pages/orders?mode=pick"});},
   async onShow() {`);
-  edit("pages/workbench.js","const paid = result.orders.filter",`result.orders=require("../demo_wallet").seller({action:"history"}).orders.map(o=>{
+  const source=cloud?"result.orders":'require("../demo_wallet").seller({action:"history"}).orders';
+  edit("pages/workbench.js","const paid = result.orders.filter",`result.orders=${source}.map(o=>{
         const d=new Date(o.createdAt);
         return {id:o.id,time:d.getHours()+":"+String(d.getMinutes()).padStart(2,"0"),
           status:({paid:"已收款",pending:"待付款",changed:"已失效",expired:"已过期",cancelled:"已取消"})[o.status],
@@ -76,9 +89,6 @@ module.exports.buyer=e=>session.handle(user,e);
     wx.navigateTo({url:"/pages/orders?mode=cart"});
   },
   async copy() {`);
-  for(const [key,body] of files)if(key.endsWith(".js"))new Function(body);
-  assert([...files.values()].reduce((size,v)=>size+Buffer.byteLength(v),0)<2*1024*1024);
-  return files;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const files=await orderDemo();

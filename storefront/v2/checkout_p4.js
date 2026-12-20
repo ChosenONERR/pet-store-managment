@@ -1,15 +1,22 @@
-// In-memory rehearsal only. The host supplies actors, a single catalog snapshot and the clock.
-// Never expose this adapter (including its simulated payment action) as a cloud handler.
+// Simulation rules only. The host provides identity, catalog and an isolated state snapshot.
 const unit = require("./checkout_unit");
 const copy = value => JSON.parse(JSON.stringify(value));
 const lifetime = 15 * 60 * 1000;
 const denied = "无法查看这张结算单";
 
-function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now}) {
+function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now, state={},newLink,newPhrase}) {
   if (typeof owner !== "string" || !owner.trim()) throw Error("缺少模拟店主");
-  const invites = new Map(), previews = new Map(), orders = new Map();
-  let serial = 0;
+  const invites = new Map(), previews = new Map(), orders = new Map(state.orders);
+  let serial = state.serial || 0;
+  for(const [id,i] of state.invites||[])invites.set(id,{...i,requests:new Map(i.requests)});
+  for(const [key,p] of state.previews||[])previews.set(key,{...p,link:p.link?invites.get(p.link):null});
+  function snapshotState(){
+    return {serial,orders:[...orders],
+      invites:[...invites].map(([id,i])=>[id,{...i,requests:[...i.requests]}]),
+      previews:[...previews].map(([key,p])=>[key,{...p,link:p.link?.id}])};
+  }
   function expire(time) {
+    for(const [key,p] of previews)if(!p.order&&p.until<=time)previews.delete(key);
     for (const order of orders.values())
       if (order.status === "pending" && time >= order.until) order.status = "expired";
     for (const link of invites.values())
@@ -80,7 +87,7 @@ function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now}) {
       case "invite": {
         if (!admin) throw Error(denied);
         const goods = readItems(event.lines,time);
-        const id = "D"+(++serial), until = time+lifetime;
+        const id = newLink?newLink():"D"+(++serial), until = time+lifetime;
         invites.set(id,{id,until,goods,requests:new Map()});
         return {link:id,until};
       }
@@ -88,7 +95,7 @@ function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now}) {
         if (admin || !link || link.closed || link.buyer) throw Error(denied);
         if (!link.requests.has(actor)) {
           const word=["橘猫","柴犬","布偶","柯基"][Math.floor(Math.random()*4)];
-          link.requests.set(actor,word+" "+(++serial));
+          link.requests.set(actor,newPhrase?newPhrase():word+" "+(++serial));
         }
         return {phrase:link.requests.get(actor),until:link.until};
       }
@@ -163,6 +170,6 @@ function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now}) {
       default: throw Error(denied);
     }
   }
-  return {handle,held:(buyer,id)=>held(buyer,id,now())};
+  return {handle,snapshotState,held:(buyer,id)=>held(buyer,id,now())};
 }
 module.exports={rehearsal};

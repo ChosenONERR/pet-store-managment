@@ -1,7 +1,11 @@
 import {tcb} from "./shelf_private.mjs";
 import {operate} from "./checkout_coupon_store.mjs";
-const table="checkout_p3_coupon01";
 export async function db(cfg,command,type="COMMAND"){
+  return execute(cfg,table,command,type);
+}
+const table="checkout_p3_coupon01";
+export async function execute(cfg,table,command,type="COMMAND"){
+  if(!["checkout_p3_coupon01","checkout_p4_trial01"].includes(table))throw Error();
   const data=JSON.stringify([{TableName:table,CommandType:type,Command:JSON.stringify(command)}]);
   if(/[&|<>%^!\r\n]/.test(data))throw Error();
   const arg=data.replace(/(\\*)"/g,(_,slashes)=>slashes+slashes+'\\"');
