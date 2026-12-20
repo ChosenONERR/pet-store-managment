@@ -1,5 +1,23 @@
 # 宠速星系统地图与脚本登记表
 
+- P2 店主已确认隔离版真机验收通过。五六架 12 个规格、购物车扫码、主图与遮罩复验见 design/store_checkout_plan.md。78 项回归通过。仅提交开发文件、测试与计划，不提交试点数据或打印件。顾客正式码、微信外扫直达实测、全店贴签及发布另行确认。下一阶段 P3 首页与全店优惠券。
+
+- 2026-12-20 店主授权单次 24 小时验收。checkout_p2_live.mjs renew24 outputs/checkout_p2_live02 已执行，禁止重跑。核验原独立 checkoutP2Trial 后复用 live01/cover 手机包及 12 条映射，只写 live02 和该事件函数；checkout_p2_live.cjs 核验店主及起止时间，手机端图片截止同步。云端代码和匿名拒绝均已核验。北京时间 2026-12-21 13:54:36 截止，预览码独立有效；不自动续期、不发布、不提交私有文件。
+
+- P2 主图复验（取代 sheet）：checkout_p2_live.mjs cover outputs/checkout_p2_live01 在原期限内核对既有函数、匿名拒绝和本机试点历史版本，生成独立 cover/phone 与预览，不可盲目重跑。checkout_camera.mjs 注册 checkout_cover 组件，扫码面板恢复与全部商品一致的背景遮罩，保持详情在上。checkout_p2_source.js 在原店主试点授权后按需只读 shelfCustomer 的 quote、detail，校验批次、商品、规格、货号，只取临时展示图，主图或缩略图不可用时显示脚印；不改原定价、库存或购物车数据源，不持久化链接，不重新部署或公开发布。测试入口 checkout_camera.test.mjs。
+
+- P2 详情面板复验：checkout_camera.mjs 的购物车扫码面板复用 spec-sheet 层级，独立透明背景只接收外部点击，checkout_camera.js 阻止背景滚动，checkout_camera.test.mjs 检查层级和操作绑定。手动 checkout_p2_live.mjs sheet outputs/checkout_p2_live01 仅读取旧包、核验原函数与匿名拒绝，在同批 sheet/ 写入前端及本机预览；只用原有 12 个码，不续期、不重部署、不发布、不上传商品图。不要重复运行。
+
+- P2 购物车复验：checkout_camera.js / .mjs 区分相机临时隐藏与卸载，返回后单次加购并展示规格、价格、数量、原生轻提示及撤销。checkout_camera.test.mjs 覆盖两种回调顺序。checkout_p2_live.mjs refresh outputs/checkout_p2_live01 仅核对原函数、复用原手机包及试用码，在 rescan/ 下独立构建并预览，不续期、不重部署、不覆盖、不重复运行或发布。
+
+- P2 独立真机验收：storefront/v2/checkout_p2_live.mjs deploy outputs/checkout_p2_live01 是本次一次性入口，禁止盲目重跑。依赖微信 CLI、CloudBase、P1 既有身份策略、pilot01 核验快照和 checkout_camera。只创建独立 checkoutP2Trial 事件函数（checkout_p2_live.cjs + shelf_caller），店主限定两小时；template 仅限核对新建默认模板后补部署。checkout_p2_source.js 在隔离预览中读取 12 项与解析购物车内普通试用码，print04 可复用。server、phone 和 preview.png 只留本机忽略区；不得公开、入库、写业务库、扣库存、收款、提审或覆盖线上。不是外扫直达小程序码。
+
+- 2026-12-20 P2 规格优先与扫码模拟：checkout_unit.js 只从明确规格读销售包装，已设条售规则优先；checkout_labels.mjs 在单位变化时也标记价签重打。print04 取代 print03，原 pilot01 不变。storefront/v2/checkout_camera.mjs demo02 为已生成的游客工程，重建须换未用过的 demo 加 2–6 位数字；读取 shelf_build、shelf_share 和本地 checkout_camera.js、checkout_scan.js、checkout_unit.js，写入忽略的 outputs/checkout_p2_demo数字/。模拟源独立购物车，扫码按钮触发 wx.scanCode，外扫在 pages/catalog 按规格打开详情，车内扫码才加购，可撤销或手动找货。游客包只识别模拟值；不得将试点映射加入手机包，不上传或接生产。node --test storefront/v2/checkout_camera.test.mjs 测模拟宿主；可仅在当前命令进程设 CHECKOUT_PILOT=pilot01，额外只读既有映射、回执及核准快照，在内存回放 12 个规格。无真实相机、云端联调、发码、支付或库存写入；需另行授权真机验收。
+
+- 2026-12-20 P2 价签：在有 @oai/artifact-tool 的本机工作目录，用 Node 运行 storefront/v2/checkout_print.mjs pilot01 printNN full [四位货号…]。printNN 为未用过的 print 加 2–6 位数字；kw 模式只出货号补贴。手动触发，依赖 checkedHistory、openPilot、原批次 trial.json 和同目录私有 captions.json（按 name、spec 唯一匹配 title、variant，可加 hold 暂停）；PRINT_PYTHON 可指向装有 ReportLab、Pillow 的 Python，checkout_print.py 由入口调用，使用 Windows 微软雅黑。只新建被忽略的 outputs/checkout_p2_printNN/，含内测 PDF、Excel 和检查预览，异常批次不得使用。checkout_print.test.mjs 测换号、补打和冲突。禁止发正式码、写已贴基线、上传打印件、触发云端或支付；微信相机及真实路由未接。
+
+- 2026-12-20 P2 首批离线试点：node storefront/v2/checkout_labels.mjs --check pilot01 复查；--new 仅指定从未用过的 pilot 加 2–6 位数字，非补打入口。checkout_baseline.mjs 的 checkedHistory 只读本机第三版商品批次、回执及在用指针，checkout_labels.mjs 复用 cloud_catalog 选样，--new 只新建被忽略的 outputs/checkout_p2_批次/trial.json。已有试用码从原批次复用，停用和缺批时不猜测；changes 的对照必须来自实际已贴版本。checkout_scan.js 只处理试用场景值与注入的详情查询，调用购物车 applyLine；目前仅由 checkout_scan.test.mjs 在模拟宿主驱动。node --test storefront/v2/checkout*.test.mjs 覆盖映射、换品与重复扫描。无外部写入、支付、库存扣减、印刷或正式发码，禁止把本地映射打进顾客包。
+
 - 2026-12-20 P1 店主确认真机验收通过。checkoutTrial 已校验事件入口及匿名拒绝，Node 16 的 Web Streams 仅在验收函数内补齐。两小时后拒绝新请求，不代表已删除云端资源。未开通永久后台、真实交易或生产发布。
 
 - P1 授权限时联调：storefront/v2/checkout_live.mjs 手动指定新批次部署 checkoutTrial（checkout_live.cjs、wx-server-sdk、原店主校验、模拟订单），微信 CLI 仅预览；desk 模式启动本机后台，CloudBase CLI 仅在管理员私有 checkoutTrial/随机批次/ 写申请读决定，90 秒单次，函数两小时截止。outputs/checkout_p1_live数字/ 本机隔离保留，不入库、不改生产函数、账表或支付，禁止盲目重跑部署。

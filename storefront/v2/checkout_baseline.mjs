@@ -7,6 +7,7 @@ const outputs = new URL("../../outputs/", import.meta.url);
 const pilot = row => row.shelf === 5 || row.shelf === 6;
 const price = row => row.discountPrice ?? row.originalPrice;
 const identity = ["name", "spec", "brand", "single", "minimum", "stripsPerBox"];
+export const sameSpec = (a,b) => identity.every(key=>a[key]===b[key]);
 
 export function summarize(history, active) {
   if (history.length < 2 || active.access !== "customers") throw Error("缺少顾客版或可对比的历史批次");
@@ -35,7 +36,7 @@ export function summarize(history, active) {
         delta.matched++;
         if (old.code !== row.code) delta.codeChanges++;
         if (price(old) !== price(row)) delta.priceChanges++;
-        if (identity.some(key => old[key] !== row[key])) {
+        if (!sameSpec(old,row)) {
           delta.identityChanges++;
           flagged.add(row.id);
         }
@@ -64,7 +65,7 @@ export function summarize(history, active) {
   return {batches, reviewCount:flagged.size};
 }
 
-async function audit() {
+export async function checkedHistory() {
   const root = new URL("xingban_shelf_private/batches/", outputs);
   const history = [];
   for (const entry of await readdir(root, {withFileTypes:true})) {
@@ -77,11 +78,13 @@ async function audit() {
     history.push({info, raw:await readFile(new URL("catalog.json", dir), "utf8")});
   }
   const active = JSON.parse(await readFile(new URL("xingban_shelf_candidate/active.json", outputs), "utf8"));
-  return summarize(history.sort((a,b) => a.info.at - b.info.at), active);
+  history.sort((a,b) => a.info.at - b.info.at);
+  const report = summarize(history, active);
+  return {history,report};
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  audit().then(report => console.log(JSON.stringify(report, null, 2))).catch(() => {
+  checkedHistory().then(({report}) => console.log(JSON.stringify(report, null, 2))).catch(() => {
     console.error("本机历史核对未完成，请检查版本 3 清单、回执与在用批次，不据此生成价签。");
     process.exitCode = 1;
   });

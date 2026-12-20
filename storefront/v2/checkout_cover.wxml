@@ -1,0 +1,5 @@
+<view class="frame">
+  <text wx:if="{{!loaded}}" aria-label="商品图片占位">🐾</text>
+  <image wx:if="{{src}}" class="{{loaded?'visible':''}}" data-sku="{{sku}}" webp mode="aspectFit"
+    src="{{src}}" bindload="readyImage" binderror="failedImage"/>
+</view>

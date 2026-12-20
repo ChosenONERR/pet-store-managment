@@ -1,5 +1,21 @@
 # 顾客找货页
 
+- P2 店主授权单次 renew24：checkout_p2_live01 只读，checkout_p2_live02 新建同结构，复用原试点及主图版，原独立函数仅延长为新批次起 24 小时。不得自动续期、覆盖本机旧包或提交验收数据。
+
+- P2 主图复验：checkout_cover.* 只供隔离手机包展示。checkout_p2_live.mjs 的 cover 模式在原批次新建 cover/phone 与独立预览图。店主通过试点校验后可只读既有商城商品查询以获取同批次、同规格的临时图片，禁止把图片、映射或临时链接存入手机包、日志或购物车缓存；不改生产和云函数，不覆盖、不自动清理。
+
+- P2 扫码详情复验：checkout_p2_live.mjs 的 sheet 模式只在原批次新建 sheet/phone 与独立 preview.png，核对原限时函数后仅预览前端。不覆盖 rescan/，不续期、不重新部署、不上传门店图片、不自动清理。
+
+- P2 限时真机：checkout_p2_live.mjs / .cjs 和 checkout_p2_source.js 仅用于店主授权的独立 checkoutP2Trial，outputs/checkout_p2_live数字/ 分 server、phone 和本机预览图；禁止覆盖其他函数、提交验收数据、向聊天展示码图、自动清理或发布。
+
+- v2/checkout_unit.js 只按明确规格推断销售单位，供价签和独立 P2 演示共用。测试可通过 CHECKOUT_PILOT 指定本机既有试点，在内存回放；禁止输出试用场景值或把真实映射加入游客工程。
+
+- P2 规格与扫码：销售包装、数量以明确的规格为准，搜索标题不覆盖规格；不放宽同键换品、规格变动和下架保护。v2/checkout_camera.js、checkout_camera.mjs 和同名测试只接隔离验收包，复用原详情与购物车。outputs/checkout_p2_demo数字/ 为一次性游客工程，仅模拟数据，不覆盖、不上传、不自动清理。不得将试点映射、访问凭据、顾客数据或测试权限写入手机包。
+
+- P2 本机打样：v2/checkout_print.mjs、checkout_print.py 及同名测试负责批次校验、A4 内测价签、KW 补贴和打印清单。outputs/checkout_p2_pilot数字/captions.json 仅存本机核对过的短名规格和待核原因；outputs/checkout_p2_print数字/ 每次新建，仅放内测打印件和校验用预览；不覆盖、不上传、不自动清理。内测图形只编码试用值，不可对客，禁止在日志或聊天展示码值和码图。
+
+- P2 首批离线：v2/checkout_labels.mjs 和同名测试负责试用码、试点选择、回放与补打差异；checkout_scan.js 和对应测试负责模拟扫码与购物车联测。outputs/checkout_p2_pilot数字/ 仅用全新批次，trial.json 为本地试用映射，禁止上传、作为正式码、自动覆盖或自动删除。只读已核对回执，不写线上，不把选样或打印视为贴签完成。
+
 - checkout_live.mjs/cjs 为 P1 单次验收部署与私有回执；outputs/checkout_p1_live<数字>/ 分 phone、server、独立预览入口及临时申请目录，仅本机保留，不提交不覆盖不自动删除。仅限指定店主、独立 checkoutTrial 函数、私有 checkoutTrial/批次/，禁止公开发布或接业务。
 - P1 手机确认候选：v2/checkout_trial.mjs 只构造隔离的模拟小程序与事件处理器，checkout_pair.mjs 放离线收件箱，checkout_trial.test.mjs 用虚构身份与回环服务联测。只在内存保留申请与决定，不把浏览器会话发给手机，不写磁盘或日志。不得用进程内状态替代真实跨端通道；真实身份绑定、云端存储与部署、预览另行确认。
 - P1 本地模拟：v2/checkout_owner* 为模拟店主策略及测试，checkout_desk.* 和 checkout_start.cmd 为仅回环的电脑模拟后台，checkout_phone.mjs 与 checkout_workbench.* 为独立小程序模拟构建与页面。只用虚构商品和订单，电脑登录由本机启动窗口代替手机确认。outputs/checkout_p1_<随机串>/ 下 owner/ 和 customer/ 为独立游客项目，仅开发工具本地预览；不覆盖、不入库、不自动删除、不上传。禁止用测试身份授权真实顾客，禁止接真实支付、云端数据、生产构建、同步任务或经营表。

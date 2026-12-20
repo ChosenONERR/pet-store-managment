@@ -1,0 +1,4 @@
+:host {display:block;width:100%;height:100%}
+.frame {position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;overflow:hidden;border-radius:16rpx;font-size:84rpx;background:#fff1cc}
+image {position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;background:white}
+image.visible {opacity:1}
