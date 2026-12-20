@@ -1,0 +1,32 @@
+  <view class="scan-strip">
+    <view class="scan-action" aria-role="button" aria-disabled="{{scanning}}" bindtap="scanNext" hover-class="scan-press">
+      <view class="pick-title"><view class="scan-frame"><view></view></view>{{scanning?'正在扫码…':units?'继续扫码':'扫码加购'}}</view>
+      <text class="pick-caption">对准货架上的商品码</text>
+    </view>
+    <view class="scan-action" aria-role="button" bindtap="helpPick" hover-class="scan-press">
+      <view class="pick-title"><view class="pick-bag"><view></view></view>店主帮选</view>
+      <text class="pick-caption">输入店主给的选购码</text>
+    </view>
+  </view>
+  <view class="scan-side pick-side">
+    <view wx:if="{{scanMessage}}" class="scan-info">{{scanMessage}}</view>
+    <view class="scan-links">
+      <view wx:if="{{canUndo}}" bindtap="undoScan" aria-role="button">撤销上次</view>
+      <view bindtap="browse" aria-role="button">手动找货 ›</view>
+    </view>
+  </view>
+  <view wx:if="{{pickOpen}}" class="pick-overlay" catchtouchmove="stopScanScroll">
+    <view class="pick-shade" bindtap="closePick"></view>
+    <view class="pick-panel">
+      <view class="pick-close" bindtap="closePick" aria-role="button" aria-label="关闭">×</view>
+      <view class="heading">店主帮选</view>
+      <view class="pick-help">请输入店主提供的 6 位选购码</view>
+      <view class="pick-input">
+        <text wx:for="{{[0,1,2,3,4,5]}}" wx:key="*this" class="{{pickValue.length===item?'pick-next':''}}">{{pickValue[item]}}</text>
+        <input type="number" maxlength="6" value="{{pickValue}}" focus="{{pickFocus}}" disabled="{{pickBusy}}" cursor-spacing="90" bindinput="typePick" aria-label="六位选购码"/>
+      </view>
+      <view class="pick-note {{pickError?'pick-error':''}}">{{pickError || (pickBusy?'正在核对商品…':'载入后可自行调整商品和数量')}}</view>
+      <button bindtap="pastePick" disabled="{{pickBusy}}">粘贴选购码</button>
+      <view class="pick-records" aria-role="button" bindtap="orders">查看订单记录 ›</view>
+    </view>
+  </view>

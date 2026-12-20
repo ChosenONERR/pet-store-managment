@@ -1,5 +1,9 @@
 # 顾客找货页
 
+- 店主授权 P4 帮选双微信验收：checkout_p4_live.mjs 仅新建 outputs/checkout_p4_live02/（沿用 server/functions、phone 和本机预览结构），checkoutP4PickTrial、checkout_p4_trial02 限两小时。旧批只读核对原店主与已绑定顾客摘要；不迁移订单、券、申请或接收新登记，不覆盖、不自动清理、不上传正式版、不入库验收材料。
+
+- P4 店主帮选：v2/checkout_p4_cart.* 放购物车弹窗、载入和结算，checkout_p4_page.* 与 checkout_p4_cloud_page.js 为两种验收包共用界面。六位选购码只传模拟商品，30 分钟、单一顾客，不写日志、分享路径或持久购物车；旧双微信包和已部署批次不动，不用原部署命令更新该批。新游客包沿用下述随机目录和清理约定，云端部署另批。
+
 - P4 双微信独立验收：v2/checkout_p4_cloud*、checkout_p4_live.mjs 与 checkout_p4_access.* 用于本批唯一 checkoutP4Trial 和 checkout_p4_trial01，outputs/checkout_p4_live01/ 按 server/functions、phone、本机预览分放，不覆盖、不自动清理、不入库、不输出授权详情。两小时限时，使用原店主和新微信主动申请、店主逐次核对的单一顾客，不复用旧访客。验收函数只通过调用上下文鉴权、读取同批虚构商品并按版本条件写模拟订单与券；禁止上传游客适配器、客户端指定角色、接真实支付、经营数据或修改其他服务。
 
 - P4 本机第一段：v2/checkout_p4* 仅作虚构商品、双方配对、订单与券占用的游客演示及离线测试。checkout_p4_phone.mjs 只新建 outputs/checkout_p4_demo_<随机串>/，按微信游客工程 project.config.json、mini/ 组织，输出不覆盖、不自动清理、不入库、不上传。角色切换、短语和模拟支付只能在此离线演练使用，订单与锁券只在进程内，禁止打入真实微信包、接交易、写库存或部署。

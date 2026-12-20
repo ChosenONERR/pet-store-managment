@@ -5,7 +5,7 @@ export async function db(cfg,command,type="COMMAND"){
 }
 const table="checkout_p3_coupon01";
 export async function execute(cfg,table,command,type="COMMAND"){
-  if(!["checkout_p3_coupon01","checkout_p4_trial01"].includes(table))throw Error();
+  if(!["checkout_p3_coupon01","checkout_p4_trial01","checkout_p4_trial02"].includes(table))throw Error();
   const data=JSON.stringify([{TableName:table,CommandType:type,Command:JSON.stringify(command)}]);
   if(/[&|<>%^!\r\n]/.test(data))throw Error();
   const arg=data.replace(/(\\*)"/g,(_,slashes)=>slashes+slashes+'\\"');

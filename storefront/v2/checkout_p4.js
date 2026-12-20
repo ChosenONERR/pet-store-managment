@@ -4,23 +4,30 @@ const copy = value => JSON.parse(JSON.stringify(value));
 const lifetime = 15 * 60 * 1000;
 const denied = "无法查看这张结算单";
 
-function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now, state={},newLink,newPhrase}) {
+function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now, state={},newCode=()=>String(Math.floor(Math.random()*1000000)).padStart(6,"0")}) {
   if (typeof owner !== "string" || !owner.trim()) throw Error("缺少模拟店主");
-  const invites = new Map(), previews = new Map(), orders = new Map(state.orders);
-  let serial = state.serial || 0;
-  for(const [id,i] of state.invites||[])invites.set(id,{...i,requests:new Map(i.requests)});
-  for(const [key,p] of state.previews||[])previews.set(key,{...p,link:p.link?invites.get(p.link):null});
+  const invites=new Map(state.invites), previews=new Map(state.previews), orders=new Map(state.orders);
+  const attempts=new Map(state.attempts);
+  let serial=state.serial || 0;
   function snapshotState(){
-    return {serial,orders:[...orders],
-      invites:[...invites].map(([id,i])=>[id,{...i,requests:[...i.requests]}]),
-      previews:[...previews].map(([key,p])=>[key,{...p,link:p.link?.id}])};
+    return {serial,orders:[...orders],invites:[...invites],previews:[...previews],attempts:[...attempts]};
+  }
+  function issue(goods,time){
+    for(let n=0;n<12;n++){
+      const code=newCode();
+      if(!/^\d{6}$/.test(code)||[...invites.values()].some(i=>i.code===code))continue;
+      const id="D"+(++serial),until=time+30*60000;
+      invites.set(id,{id,code,until,goods});
+      return {link:id,code,until};
+    }
+    throw Error("暂时无法生成，请重试");
   }
   function expire(time) {
     for(const [key,p] of previews)if(!p.order&&p.until<=time)previews.delete(key);
     for (const order of orders.values())
       if (order.status === "pending" && time >= order.until) order.status = "expired";
     for (const link of invites.values())
-      if (time >= link.until && !link.order && !link.closed) link.closed = true;
+      if (time >= link.until && !link.closed) link.closed = true;
   }
 
   // One held ticket per discount line. Multiple copies of a campaign are interchangeable
@@ -85,63 +92,57 @@ function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now, state=
     const order = orders.get(event.id);
     switch (event.action) {
       case "invite": {
-        if (!admin) throw Error(denied);
-        const goods = readItems(event.lines,time);
-        const id = newLink?newLink():"D"+(++serial), until = time+lifetime;
-        invites.set(id,{id,until,goods,requests:new Map()});
-        return {link:id,until};
+        if(!admin)throw Error(denied);
+        return issue(readItems(event.lines,time),time);
       }
-      case "request": {
-        if (admin || !link || link.closed || link.buyer) throw Error(denied);
-        if (!link.requests.has(actor)) {
-          const word=["橘猫","柴犬","布偶","柯基"][Math.floor(Math.random()*4)];
-          link.requests.set(actor,newPhrase?newPhrase():word+" "+(++serial));
-        }
-        return {phrase:link.requests.get(actor),until:link.until};
-      }
-      case "confirm": {
-        if (!admin || !link || link.closed || link.buyer) throw Error(denied);
-        const match = [...link.requests].find(([,phrase])=>phrase===event.phrase);
-        if (!match) throw Error("短语不一致，请重新核对");
-        link.buyer = match[0];
-        link.requests.clear();
-        return {confirmed:true};
-      }
+      case "renew":
       case "withdraw": {
-        if (!admin || !link || link.closed) throw Error(denied);
-        const pending = orders.get(link.order);
-        if (pending && pending.status !== "pending") throw Error("订单已结束");
-        if (pending) pending.status = "cancelled";
-        link.closed = true;
-        return {closed:true};
+        if(!admin||!link||link.closed||link.buyer)throw Error("选购码已失效或已领取");
+        const result=event.action==="renew"?issue(readItems(link.goods.lines,time),time):{closed:true};
+        link.closed=true;
+        return result;
+      }
+      case "inspect":
+      case "load": {
+        if(admin)throw Error(denied);
+        const last=attempts.get(actor);
+        if(last && time<last.until && last.count>=5)return {error:"尝试次数过多，请稍后再试"};
+        const hit=typeof event.code==="string"&&/^\d{6}$/.test(event.code)&&
+          [...invites.values()].find(i=>i.code===event.code&&!i.closed);
+        if(!hit || (hit.buyer && hit.buyer!==actor)){
+          const counter=last&&time<last.until?last:{count:0,until:time+60000};
+          counter.count++;
+          attempts.set(actor,counter);
+          return {error:"选购码无效、已失效或已被领取"};
+        }
+        const goods=readItems(hit.goods.lines,time);
+        const count=goods.lines.reduce((n,r)=>n+r.qty,0);
+        if(event.action==="inspect")return {count};
+        hit.buyer=actor;
+        return {count,lines:goods.lines};
       }
       case "preview": {
-        if (admin || (event.link !== undefined && (!link || link.buyer !== actor || link.closed || link.order)))
-          throw Error(denied);
-        const bill = calculate(actor,link ? link.goods.lines : event.lines,time);
-        const key = "Q"+(++serial);
-        const until = link ? link.until : time+lifetime;
-        previews.set(key,{buyer:actor,link,bill,until});
+        if(admin||event.link!==undefined)throw Error(denied);
+        const bill=calculate(actor,event.lines,time);
+        const key="Q"+(++serial),until=time+lifetime;
+        previews.set(key,{buyer:actor,bill,until});
         return {key,bill:copy(bill),until};
       }
       case "submit": {
         const p = previews.get(event.key);
         if (!p || p.buyer !== actor) throw Error(denied);
         if (p.order) return snapshot(orders.get(p.order));
-        if (time >= p.until || p.link?.closed || p.link?.order) throw Error("结算单已失效或已提交");
+        if (time >= p.until) throw Error("结算单已失效或已提交");
         const bill = calculate(actor,p.bill.lines,time);
         if (JSON.stringify(bill)!==JSON.stringify(p.bill)) throw Error("价格或优惠已变化，请重新核对");
         // Two tabs may have previewed the same unticketed cart before either submitted.
-        if (!p.link) {
-          const existing=[...orders.values()].find(o=>!o.link && o.buyer===actor && o.status==="pending" &&
-            JSON.stringify(o.bill.lines)===JSON.stringify(bill.lines));
-          if (existing) throw Error("相同商品已有待付订单，请在我的订单查看或取消");
-        }
+        const existing=[...orders.values()].find(o=>o.buyer===actor && o.status==="pending" &&
+          JSON.stringify(o.bill.lines)===JSON.stringify(bill.lines));
+        if (existing) throw Error("相同商品已有待付订单，请查看订单记录");
         const id = "M"+(++serial);
-        const created = {id,buyer:actor,bill,link:p.link?.id,createdAt:time,until:p.until,status:"pending"};
+        const created = {id,buyer:actor,bill,createdAt:time,until:p.until,status:"pending"};
         orders.set(id,created);
         p.order = id;
-        if (p.link) p.link.order = id;
         return snapshot(created);
       }
       case "cancel":
@@ -162,9 +163,8 @@ function rehearsal({owner, catalog, wallet, quote, cents, now = Date.now, state=
       }
       case "history": {
         const rows = [...orders.values()].filter(o=>admin||o.buyer===actor).reverse().map(snapshot);
-        const links = [...invites.values()].filter(i=>!i.closed&&!i.order&&(admin||i.buyer===actor))
-          .map(i=>({link:i.id,until:i.until,confirmed:!!i.buyer,goods:copy(i.goods),
-            phrases:admin ? [...i.requests.values()] : []}));
+        const links=admin?[...invites.values()].filter(i=>!i.closed).reverse()
+          .map(i=>({link:i.id,code:i.code,until:i.until,claimed:!!i.buyer,goods:copy(i.goods)})):[];
         return {orders:rows,links};
       }
       default: throw Error(denied);

@@ -9,8 +9,8 @@ import {execute} from "./checkout_coupon_db.mjs";
 import {cloudPhone} from "./checkout_p4_cloud_phone.mjs";
 import {checkIdentity} from "./checkout_identity.mjs";
 
-const mode=process.argv[2],name="checkoutP4Trial",table="checkout_p4_trial01";
-const dir=resolve("outputs/checkout_p4_live01"),server=dir+"/server",fn=server+"/functions/"+name;
+const mode=process.argv[2],name="checkoutP4PickTrial",table="checkout_p4_trial02";
+const dir=resolve("outputs/checkout_p4_live02"),server=dir+"/server",fn=server+"/functions/"+name;
 const source=file=>readFile(new URL(file,import.meta.url));
 const text=data=>data.toString().replaceAll("\r","").trim();
 async function save(file,data){
@@ -33,6 +33,13 @@ async function run(){
     ["package.json",JSON.stringify({name:"checkoutp4trial",private:true,main:"index.js",dependencies:{"wx-server-sdk":"3.0.1"}})]]);
   for(const file of ["checkout_p4.js","checkout_unit.js","checkout_coupons.mjs","shelf_caller.cjs"])
     serverFiles.set(file,await source(file));
+  const old=JSON.parse(await readFile("outputs/checkout_p4_live01/server/functions/checkoutP4Trial/policy.json"));
+  assert(old.owner===owner&&old.env===env&&old.appid===appid&&/^[a-f0-9]{32}$/.test(old.batch));
+  const prior="checkout_p4_trial01";
+  const row=(await execute(cfg,prior,{find:prior,filter:{_id:old.batch},limit:1},"QUERY")).results[0][0];
+  const guest=JSON.parse(row.payload).guest;
+  assert(/^[a-f0-9]{64}$/.test(guest));
+  console.log("previous pair verified");
   if(mode==="build"){
     await mkdir(dir);
     for(const [k,v] of files)await save(dir+"/phone/"+k,v);
@@ -52,18 +59,18 @@ async function run(){
     const ok=result.results[0][0].ok;
     assert(Number(ok?.$numberDouble??ok)===1);
     console.log("isolated collection created");
-    await save(fn+"/policy.json",JSON.stringify({env,appid,owner,start:Date.now(),batch:randomBytes(16).toString("hex")}));
+    await save(fn+"/policy.json",JSON.stringify({env,appid,owner,identityBatch:old.batch,guest,start:Date.now(),batch:randomBytes(16).toString("hex")}));
   }
   const p=JSON.parse(await readFile(fn+"/policy.json"));
   const active=()=>p.start<=Date.now()&&Date.now()<p.start+7200000;
-  assert(active()&&p.env===env&&p.owner===owner&&p.appid===appid&&/^[a-f0-9]{32}$/.test(p.batch));
+  assert(p.identityBatch===old.batch&&p.guest===guest&&active()&&p.env===env&&p.owner===owner&&p.appid===appid&&/^[a-f0-9]{32}$/.test(p.batch));
   const readRow=async()=>(await execute(cfg,table,{find:table,filter:{_id:p.batch},limit:1},"QUERY")).results[0];
   if(mode==="deploy"||mode==="seed"){
     stage="seed and verify";
     assert((await readRow()).length===0);
     const terms={start:p.start,useStart:p.start,end:p.start+7200000,useEnd:p.start+7200000,
       show:true,stack:true,per:1,limit:1,paused:false,cap:0,tickets:[]};
-    const payload=JSON.stringify({rev:0,applicants:[],requests:[],offers:[
+    const payload=JSON.stringify({rev:0,guest,applicants:[],requests:[],offers:[
       {...terms,id:1,type:"minus",min:8000,value:1000},
       {...terms,id:2,type:"rate",min:10000,value:90,cap:2000}]});
     await execute(cfg,table,{insert:table,documents:[{_id:p.batch,rev:0,payload}]},"INSERT");

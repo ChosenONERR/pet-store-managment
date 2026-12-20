@@ -1,5 +1,11 @@
 # 宠速星系统地图与脚本登记表
 
+- P4 店主帮选双微信模拟已获店主确认。checkout_p4_phone.mjs 组装两类验收包时由 checkout_p4_cart.wxml / wxss 将扫码与选购码说明置于各自按钮内，动态反馈、撤销、手动找货仍在下方。仅本地构建与回归，不变更已部署版本或支付状态。
+
+- P4 帮选双微信复验：storefront/v2/checkout_p4_live.mjs 依赖微信 CLI、CloudBase、名片校验和上批已登记身份；仅只读核对旧批，单次 build / deploy 在 outputs/checkout_p4_live02/ 组装候选包及本机预览，独立 checkoutP4PickTrial 仅限原两微信、两小时，checkout_p4_trial02 只写独立模拟商品选购码、订单与两种试用券状态。仅默认模板指纹匹配可用 template 补传，verify 只读验证入口与匿名拒绝。不得盲目重跑、续期、接真实支付、修改线上或旧批、提交预览与身份材料。
+
+- P4 店主帮选（替代逐单接单，仅本地验证）：node storefront/v2/checkout_p4_phone.mjs 基于 P3 游客工程、sample、checkout_unit 和模拟钱包新建 outputs/checkout_p4_demo_<随机串>/。checkout_p4_page.*、checkout_p4_cloud_page.js 供店主生成、复制、换码、作废及双方查单；checkout_p4_cart.* 在购物车输入或主动粘贴，非空先确认，整车替换仅写当前模拟购物车、勾选及展示缓存。checkout_p4.js 和 checkout_p4_cloud.cjs 按宿主身份核对 30 分钟六位码、单人领取及错误限速；载入不占券，提交时核价锁券，付款仍模拟。checkout_p4_cloud_phone.mjs 仅组装候选包。checkout_p4.test.mjs、checkout_p4_cloud.test.mjs 仅离线验证。原双微信批次不覆盖、不续期；不得直接重跑旧部署、上传游客包、记录选购码到日志、接真实支付、库存、财务或生产数据。
+
 - P4 双微信验收：storefront/v2/checkout_p4_live.mjs 仅用于店主授权的单批独立部署与预览，不可盲目重跑。依赖微信 CLI、CloudBase、原店主名片和身份核验；outputs/checkout_p4_live01/ 只留本机。checkout_p4_access.* 主动申请、店主核对新顾客，checkout_p4_cloud* 和 checkout_p4.js 由 shelf_caller.cjs 核对请求身份，使用固定模拟商品、全店试用券，限时读写 checkout_p4_trial01 的批次状态，处理 15 分钟代选、锁券、模拟付款与双端订单查询。只限 checkoutP4Trial 两小时事件验收；不沿用旧顾客、不真实扣款、不接库存、财务、生产或旧验收数据，禁止私自续期及入库验收材料。
 
 - P4 本机第一段：node storefront/v2/checkout_p4_phone.mjs 基于 P3 游客包、withWorkbench、sample、checkout_unit、模拟钱包及 quote 构建 outputs/checkout_p4_demo_<随机串>/；checkout_p4_page.* 只从模拟购物车和工作台进入，checkout_p4.js 按宿主指定的虚构身份在进程内处理配对、核价、锁券、关单和模拟付款。checkout_p4.test.mjs 离线验证。仅读虚构商品、独立本地模拟券与勾选项，不改个人购物车、生产包、云数据、库存或财务。禁止用演示身份和模拟付款接真实交易、上传、自动清理或作为到账凭证。

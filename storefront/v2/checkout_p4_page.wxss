@@ -21,3 +21,4 @@
 .adjust .dim{background:#f8efd8;color:#a28861}
 .footer{position:sticky;bottom:0;padding:16rpx 8rpx calc(18rpx + env(safe-area-inset-bottom));background:#fff9ee}
 .chosen{max-height:100rpx;font-size:24rpx}
+.pick-code{font-size:58rpx;letter-spacing:10rpx;font-weight:750;text-align:center;padding:18rpx;background:#fff6d9;border-radius:20rpx;margin:12rpx 0}

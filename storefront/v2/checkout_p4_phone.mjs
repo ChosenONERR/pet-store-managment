@@ -24,8 +24,6 @@ export async function orderDemo(){
   files.set("mini/app.json",JSON.stringify(app));
   files.set("mini/pages/orders.json",JSON.stringify({navigationStyle:"default",navigationBarTitleText:"到店结算 · 演练",
     enableShareAppMessage:false,enableShareTimeline:false}));
-  for(const ext of ["js","wxml","wxss"])
-    files.set("mini/pages/orders."+ext,await load("checkout_p4_page."+ext));
   files.set("mini/checkout_p4.js",await load("checkout_p4.js"));
   function edit(key,from,to){
     const name="mini/"+key,source=files.get(name);
@@ -47,13 +45,26 @@ const session=require("./checkout_p4").rehearsal({owner:"seller",catalog:()=>bat
 module.exports.seller=e=>session.handle("seller",e);
 module.exports.buyer=e=>session.handle(user,e);
 `);
-  installEntries(files,false);
+  await installEntries(files,false);
   for(const [key,body] of files)if(key.endsWith(".js"))new Function(body);
   assert([...files.values()].reduce((size,v)=>size+Buffer.byteLength(v),0)<2*1024*1024);
   return files;
 }
 
-export function installEntries(files,cloud){
+export async function installEntries(files,cloud){
+  files.set("mini/order_call.js",cloud?'module.exports=require("./desk");':`
+const {seller,buyer}=require("./demo_wallet");
+module.exports=async(action,data={},owner=false)=>{
+  if(action==="access")return {owner,customer:!owner};
+  const response=(owner?seller:buyer)({action,...data});
+  if(response.error)throw Error(response.error);
+  return response;
+};`);
+  files.set("mini/order_view.js",await load("checkout_p4_page.js"));
+  files.set("mini/pages/orders.js",await load("checkout_p4_cloud_page.js"));
+  for(const ext of ["wxml","wxss"])files.set("mini/pages/orders."+ext,await load("checkout_p4_page."+ext));
+  files.set("mini/pick_cart.js",await load("checkout_p4_cart.js"));
+  files.set("mini/app.wxss",files.get("mini/app.wxss")+"\n"+await load("checkout_p4_cart.wxss"));
   function edit(key,from,to){
     const path="mini/"+key,source=files.get(path);
     assert.equal(source.split(from).length,2,key);
@@ -79,16 +90,14 @@ export function installEntries(files,cloud){
     files.set(path,files.get(path).replaceAll("已收款","模拟已付").replaceAll("已退款","已取消"));
   }
   edit("pages/workbench.wxml","{{item.spec}} × {{item.qty}}","共 {{item.qty}} 件");
-  edit("pages/cart.wxml",'  <template is="guideEntry"/>',`  <template is="guideEntry"/>
-  <view class="actions"><view bindtap="orders">我的订单 ›</view><text>仅本机演练 · 不收款</text></view>`);
-  edit("pages/cart.wxml",'    <button bindtap="copy"',`    <button bindtap="checkout" disabled="{{checking || pending || !count}}">去结算 · 模拟</button>
+  const cart=files.get("mini/pages/cart.wxml");
+  const side=cart.indexOf('  <view class="scan-strip">'),end=cart.indexOf('  <block wx:if="{{scanItem}}">');
+  assert(side>=0&&end>side);
+  edit("pages/cart.wxml",cart.slice(side,end),await load("checkout_p4_cart.wxml")+"\n");
+  edit("pages/cart.wxml",'    <button bindtap="copy"',`    <button bindtap="checkout" loading="{{paying}}" disabled="{{walletPending || walletFailed || checking || pending || paying || !count}}">去结算 · 模拟</button>
     <button bindtap="copy"`);
-  edit("pages/cart.js","  async copy() {",`  orders(){wx.navigateTo({url:"/pages/orders"});},
-  checkout(){
-    if(this.data.checking||this.data.pending||!this.data.count)return;
-    wx.navigateTo({url:"/pages/orders?mode=cart"});
-  },
-  async copy() {`);
+  edit("pages/cart.js","  async copy() {",'  ...require("../pick_cart"),\n  async copy() {');
+  edit("pages/cart.js","  onHide() {","  onHide() { this.closePick();");
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   const files=await orderDemo();
