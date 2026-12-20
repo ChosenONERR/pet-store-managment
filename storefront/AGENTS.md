@@ -1,5 +1,9 @@
 # 顾客找货页
 
+- checkout_live.mjs/cjs 为 P1 单次验收部署与私有回执；outputs/checkout_p1_live<数字>/ 分 phone、server、独立预览入口及临时申请目录，仅本机保留，不提交不覆盖不自动删除。仅限指定店主、独立 checkoutTrial 函数、私有 checkoutTrial/批次/，禁止公开发布或接业务。
+- P1 手机确认候选：v2/checkout_trial.mjs 只构造隔离的模拟小程序与事件处理器，checkout_pair.mjs 放离线收件箱，checkout_trial.test.mjs 用虚构身份与回环服务联测。只在内存保留申请与决定，不把浏览器会话发给手机，不写磁盘或日志。不得用进程内状态替代真实跨端通道；真实身份绑定、云端存储与部署、预览另行确认。
+- P1 本地模拟：v2/checkout_owner* 为模拟店主策略及测试，checkout_desk.* 和 checkout_start.cmd 为仅回环的电脑模拟后台，checkout_phone.mjs 与 checkout_workbench.* 为独立小程序模拟构建与页面。只用虚构商品和订单，电脑登录由本机启动窗口代替手机确认。outputs/checkout_p1_<随机串>/ 下 owner/ 和 customer/ 为独立游客项目，仅开发工具本地预览；不覆盖、不入库、不自动删除、不上传。禁止用测试身份授权真实顾客，禁止接真实支付、云端数据、生产构建、同步任务或经营表。
+
 - 每次到店礼版 share-1.0.1-r5/ 同 r4 隔离留存；shelf_share_treats.jpg 是无品牌示意图。取消首次限制，养猫送猫条两根，养狗送狗条两根，都养两份都送。沿用微信发宠物照步骤，不在小程序收图。
 
 - 到店礼轮播复验：share-1.0.1-r4/ 与 r3 同样隔离保留；v2/shelf_share_gift.jpg 为轮播配图，活动仅在首页原轮播中展示。门口海报在 outputs/petstar_price_20261217/ 以 shop-v2 前缀单独保留插画、排版、提示词、PDF 和预览，不覆盖、不入库、不自动清理。

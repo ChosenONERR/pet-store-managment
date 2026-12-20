@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>宠速星 · 店主工作台</title>
+<link rel="icon" href="/brand.png"><link rel="stylesheet" href="/desk.css">
+<script src="/desk.js" defer></script>
+</head>
+<body>
+<section id="login">
+ <div class="ticket">
+  <div class="cover"><small>常平 · 宠速星宠物用品店</small><h1>店主工作台</h1><b>本机模拟版</b></div>
+  <div class="stub">
+   <small>仅供店主演示 · 不接收真实订单</small>
+   <h2 id="step">登录工作台</h2>
+   <strong id="number"></strong>
+   <p aria-live="polite" id="hint">请保持启动窗口开启，使用本机确认登录。</p>
+   <button class="primary" id="request">申请登录 →</button>
+  </div>
+ </div>
+</section>
+<div id="desk" hidden>
+ <aside>
+  <div class="brand"><img src="/brand.png" alt="">宠速星</div>
+  <nav aria-label="店主菜单"></nav>
+  <button id="exit">退出登录 ↗</button>
+ </aside>
+ <main>
+  <header><div><small>常平 / 宠速星宠物用品店</small><h1 id="title"></h1></div>
+  <b>模拟数据 · 不收款</b></header>
+  <section id="orders">
+   <div id="stats"></div>
+   <div class="sheet">
+    <div class="tools"><div id="filters"></div>
+    <input type="search" aria-label="搜索订单" placeholder="搜索订单号、商品或规格"></div>
+    <div class="table"><table><thead><tr><th>订单号 / 时间</th><th>商品</th><th>来源</th><th>金额</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table></div>
+    <p id="empty" hidden>没找到相符的订单，请更换关键词或筛选条件。</p>
+   </div>
+  </section>
+  <section id="module" hidden><div class="cover" hidden><small>首页轮播预览</small><h2>本期到店礼</h2>猫条 ×2　狗条 ×2</div>
+    <div class="sheet note"><small></small><h2></h2><p></p><button class="primary">返回订单</button></div>
+  </section>
+ </main>
+</div>
+<dialog aria-labelledby="detail"><form method="dialog"><button aria-label="关闭详情">×</button></form>
+<small>模拟订单 · 仅供核对</small><h2 id="detail"></h2><div id="receipt"></div></dialog>
+</body></html>

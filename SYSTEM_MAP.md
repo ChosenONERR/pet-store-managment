@@ -1,5 +1,13 @@
 # 宠速星系统地图与脚本登记表
 
+- 2026-12-20 P1 店主确认真机验收通过。checkoutTrial 已校验事件入口及匿名拒绝，Node 16 的 Web Streams 仅在验收函数内补齐。两小时后拒绝新请求，不代表已删除云端资源。未开通永久后台、真实交易或生产发布。
+
+- P1 授权限时联调：storefront/v2/checkout_live.mjs 手动指定新批次部署 checkoutTrial（checkout_live.cjs、wx-server-sdk、原店主校验、模拟订单），微信 CLI 仅预览；desk 模式启动本机后台，CloudBase CLI 仅在管理员私有 checkoutTrial/随机批次/ 写申请读决定，90 秒单次，函数两小时截止。outputs/checkout_p1_live数字/ 本机隔离保留，不入库、不改生产函数、账表或支付，禁止盲目重跑部署。
+
+- 2026-12-20 P1 手机确认候选：手动运行 node --test storefront/v2/checkout_trial.test.mjs。checkout_trial.mjs 复用 shelf_build、shelf_share、checkout_phone 生成内存中的候选项目，以模拟微信上下文调用 checkout_owner 和 shelf_caller 检查唯一店主。checkout_workbench.* 显示登录申请、允许与拒绝；checkout_desk.mjs 的 startDesk(now, pairing) 在此模式禁用终端放行，checkout_desk.js 显示手机操作及失败提示。checkout_pair.mjs 仅单进程测试，读写内存中的短期申请与回执，浏览器会话不进收件箱；不用于部署。无新依赖、账号配置、数据落盘、云端写入或对客行为。真实通道、绑定、部署及预览另批；原启动脚本仍是离线演示。
+
+- 2026-12-20 [P1 本地验收](design/store_checkout_plan.md)：仅手工启动 storefront/v2/checkout_start.cmd 或 node storefront/v2/checkout_desk.mjs，本机回环随机端口，checkout_desk.html/css/js 读现有店标与礼品图、查询模拟订单，启动窗口单次确认，内存会话过期或退出失效。checkout_owner.mjs 仅合成数据，复用 shelf_caller 检查模拟云端身份，未部署。node storefront/v2/checkout_phone.mjs 加一个全新 6–16 位小写字母数字批次名，调用 shelf_build 和 shelf_share，把 checkout_workbench.* 接入模拟购物车，只新建被忽略的 outputs/checkout_p1_批次名/{owner,customer}/ 游客项目。node --test storefront/v2/checkout_owner.test.mjs 验证访问控制、退出与隔离。无需新依赖；不接生产服务、支付、消息、账表或真实登录，不改同步或上传。
+
 - 2026-12-20 [到店自助购物 P0](design/store_checkout_p0.md)：手工运行 `node storefront/v2/checkout_baseline.mjs`，用 Node 标准库和 cloud_catalog/shop_index 只读本机 outputs/xingban_shelf_private/batches/ 的版本 3 清单、回执及 xingban_shelf_candidate/active.json。核对详情、改号、同键换品及五六架试点数量，仅终端汇总；checkout_baseline.test.mjs 用合成商品回归。无文件写入、网络、定时触发、发码、发布或数据库变动。不能据此认定线上版本、实时库存或已开放支付。
 
 - 2026-12-20 [到店自助购物开发计划](design/store_checkout_plan.md)：小程序二期已立项，续做先读 P0 和末尾进度表。店主申办支付；先用五六架试扫码，后验收自选、代选与支付核销。仅计划文档，无运行入口或任务变更，不写业务数据、不接门禁、不部署。旧讨论保留为历史记录。

@@ -1,0 +1,37 @@
+<view class="work">
+  <view class="flag">宠速星 · 模拟工作台，不收款</view>
+  <view wx:if="{{!ready}}" class="message">{{hint}}</view>
+  <block wx:else>
+    <view wx:if="{{pairing}}" class="ticket">
+      <view class="line">电脑登录<text class="muted">仅限本机</text></view>
+      <view class="muted">{{notice}}</view>
+      <block wx:if="{{pending}}">
+        <view class="digits">{{pending.code}}</view>
+        <view>不是你本人申请，或数字不一致，请拒绝。</view>
+        <view class="actions">
+          <button bindtap="decide" data-choice="reject" class="decline">拒绝</button>
+          <button bindtap="decide" data-choice="approve">一致，允许登录</button>
+        </view>
+      </block>
+      <button wx:elif="{{!busy}}" bindtap="checkPair" class="refresh">检查登录申请</button>
+    </view>
+    <view class="summary">
+      <image src="/brand.png" mode="aspectFit"/>
+      <view>已收款合计</view><view class="sum">¥{{total}}</view>
+    </view>
+    <view class="future">代客选货 · P4 开放　　暂停发券 · P3 开放</view>
+    <view class="title">到店订单</view>
+    <view class="filters">
+      <view wx:for="{{filters}}" wx:key="*this" data-status="{{item}}" aria-role="button"
+        class="{{selected===item?'active':''}}" bindtap="filter">{{item}}</view>
+    </view>
+    <block wx:for="{{orders}}" wx:key="id">
+      <view wx:if="{{selected==='全部'||selected===item.status}}" class="entry">
+        <view class="line muted">{{item.id}} · {{item.time}} · {{item.channel}}<text class="{{item.status==='已收款'?'paid':''}}">{{item.status}}</text></view>
+        <view class="line">{{item.name}}<text>¥{{item.amount}}</text></view>
+        <view class="muted">{{item.spec}} × {{item.qty}}</view>
+      </view>
+    </block>
+  </block>
+  <button bindtap="back">返回购物车</button>
+</view>

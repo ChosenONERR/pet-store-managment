@@ -1,0 +1,20 @@
+.work {padding:32rpx;color:#302419;font-size:28rpx}
+.flag,.future,.muted {font-size:24rpx;color:#786849}
+.summary {margin:20rpx 0;background:#ffcd28;border-radius:30rpx;padding:36rpx}
+.summary image {float:right;width:178rpx;height:110rpx}
+.sum {font-size:52rpx;font-weight:800}
+.title {font-size:38rpx;margin:38rpx 0 20rpx;font-weight:bold}
+.filters,.line {display:flex;align-items:center;justify-content:space-between}
+.filters view {padding:18rpx 24rpx;border-radius:20rpx}
+.active {background:#302419;color:white}
+.entry,.message {background:white;padding:28rpx;border-radius:24rpx;margin:18rpx 0}
+.line {font-weight:700;font-size:32rpx;line-height:1.9}
+.line.muted {font-size:24rpx;font-weight:400}
+.paid {color:#127251}
+.work button {margin:32rpx auto;font-size:28rpx;background:#ffcd28}
+.ticket {margin:22rpx 0;padding:24rpx 28rpx;background:white;border-radius:24rpx;border-top:10rpx solid #302419}
+.digits {text-align:center;letter-spacing:10rpx;font:700 68rpx/1.6 monospace;border-bottom:2rpx dashed #decda7;margin:8rpx 0 20rpx}
+.ticket .actions {display:flex}
+.ticket button {margin:24rpx 0 0;flex:2;font-weight:bold;color:#302419;padding:8rpx 0}
+.ticket .decline {background:#fff4e1;flex:1;margin-right:18rpx}
+.ticket .refresh {background:#fff4e1;font-size:26rpx;width:100%}
