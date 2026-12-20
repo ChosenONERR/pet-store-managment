@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>宠速星 · 店主工作台</title>
 <link rel="icon" href="/brand.png"><link rel="stylesheet" href="/desk.css">
-<script src="/desk.js" defer></script>
+<script src="/desk.js" type="module"></script>
 </head>
 <body>
 <section id="login">
@@ -37,7 +37,59 @@
     <p id="empty" hidden>没找到相符的订单，请更换关键词或筛选条件。</p>
    </div>
   </section>
-  <section id="module" hidden><div class="cover" hidden><small>首页轮播预览</small><h2>本期到店礼</h2>猫条 ×2　狗条 ×2</div>
+  <section id="banners" hidden>
+   <div class="tools"><div><h2>首页轮播</h2><small id="storageHint">仅本机模拟 · 不影响线上首页</small></div>
+    <button id="save" class="primary" disabled>保存到本机预览</button></div>
+   <div id="feedback" role="status"></div>
+   <div class="banner-grid">
+    <div class="sheet"><div class="tools"><strong>展示顺序</strong><button id="reload">重载已保存版本</button></div><div id="slides"></div></div>
+    <div class="sheet editor">
+     <div class="tools"><strong id="caption"></strong><button id="play">试看当前轮播</button></div>
+     <div id="art"><img alt="所选轮播图"><div id="giftText" hidden>加店主微信 · 每次到店可领<strong>本期到店礼</strong>猫条 ×2　狗条 ×2<br>不消费也能领 ›</div></div>
+     <fieldset id="settings" disabled>
+      <div class="tools"><label>更换图片<input id="upload" type="file" accept="image/png,image/jpeg"></label><button id="restore">恢复原图</button></div>
+      <label>点击后打开<select id="target"></select></label>
+      <label id="keywordBox" hidden>自定义搜索词（留空用默认词）<input type="text" maxlength="30" id="keyword" autocomplete="off"></label>
+      <div class="dates"><label>开始展示<input type="datetime-local" id="start"></label><label>结束展示<input type="datetime-local" id="end"></label></div>
+      <small id="timing"></small>
+     </fieldset>
+    </div>
+   </div>
+  </section>
+  <section id="coupons" hidden>
+   <div class="tools"><div><h2>全店优惠券</h2><small>本机模拟 · 北京时间 · 不发放真实券</small></div><button id="newCoupon" class="primary">＋ 新建优惠券</button></div>
+   <div id="couponMessage" role="status"></div>
+   <div class="coupon-layout">
+    <div>
+     <form id="offer" class="sheet" hidden>
+      <div class="tools"><strong>新建全店活动</strong><button type="button" id="cancelCoupon">取消</button></div>
+      <div class="coupon-fields">
+       <label>券种<select name="type"><option value="minus">满减券</option><option value="rate">折扣券</option><option value="cash">无门槛券</option></select></label>
+       <label><span id="valueTitle">减免（元）</span><input required type="number" name="value" value="5" step=".01" min=".01"></label>
+       <label>使用门槛（元）<input name="min" type="number" value="80" step=".01" min="0" required></label>
+       <label hidden>最多优惠（元）<input name="cap" type="number" value="20" step=".01" min=".01"></label>
+       <label>发放总量（张）<input name="limit" type="number" value="100" min="1" max="10000" required></label>
+       <label>每人限领（张）<input name="per" type="number" value="1" min="1" required></label>
+       <label>开始领取<input name="start" type="datetime-local" required></label>
+       <label>结束领取<input name="end" type="datetime-local" required></label>
+       <label>开始使用<input name="useStart" type="datetime-local" required></label>
+       <label>使用截止<input name="useEnd" type="datetime-local" required></label>
+      </div>
+      <div class="tools"><label><input name="stack" type="checkbox" checked> 允许异类券叠加</label><label><input name="show" type="checkbox" checked> 首页展示</label></div>
+      <div class="tools"><b id="couponTitle"></b><button class="primary">保存模拟活动</button></div>
+     </form>
+     <div id="couponList"></div>
+    </div>
+    <div class="sheet simulator">
+     <strong>顾客试算</strong><select id="actor" aria-label="模拟顾客"><option value="A">模拟顾客 A</option><option value="B">模拟顾客 B</option></select>
+     <label>商品合计（元）<input type="number" id="amount" min=".01" step=".01" value="100"></label>
+     <div id="bestQuote" aria-live="polite"></div>
+     <small>只用已试领的有效券，最多两张。先打折，再判断满减门槛。试算不核销。</small>
+     <button id="refreshCoupons">重新载入</button>
+    </div>
+   </div>
+  </section>
+  <section id="module" hidden>
     <div class="sheet note"><small></small><h2></h2><p></p><button class="primary">返回订单</button></div>
   </section>
  </main>

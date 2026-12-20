@@ -1,0 +1,60 @@
+<template name="receipt">
+  <view wx:for="{{bill.items}}" wx:key="id" class="pair item">
+    <view><view class="strong">{{item.name}}</view><view class="hint">{{item.spec}} · 货号{{item.code}}</view>{{item.detail}}</view>
+    <text class="strong">{{item.amount}}</text>
+  </view>
+  <view class="pair">商品原价<text>{{bill.original}}</text></view>
+  <view class="pair">商品优惠<text>−{{bill.offer}}</text></view>
+  <view wx:for="{{bill.discounts}}" wx:key="id" class="pair deal">{{item.title}}<text>−{{item.amount}}</text></view>
+  <view class="pair due">合计<text>{{bill.due}}</text></view>
+</template>
+<view class="order-page">
+  <view class="lead">{{owner?'代客选货':review?'确认结算单':'我的订单'}}</view>
+  <view class="hint">本机演练 · 不收款 · 重启后订单清空</view>
+  <view wx:if="{{message}}" class="notice">{{message}}</view>
+  <view class="paper" wx:if="{{review}}">
+    <template is="receipt" data="{{bill:review.receipt}}"/>
+    <view class="hint">提交后为这笔订单保留所用模拟券，取消或过期后释放。</view>
+    <button bindtap="submit">提交模拟订单</button>
+  </view>
+  <view wx:for="{{links}}" wx:key="link" class="paper">
+    <view class="pair strong">代选单 {{item.link}}<text>剩 {{item.minutes}} 分钟</text></view>
+    <view class="description">{{item.description}}</view>
+    <block wx:if="{{owner}}">
+      <button wx:if="{{!item.confirmed}}" bindtap="request" data-link="{{item.link}}">模拟转发给顾客</button>
+      <button wx:else bindtap="customer">模拟顾客查看清单</button>
+      <button wx:for="{{item.phrases}}" wx:for-item="phrase" wx:key="*this" data-link="{{item.link}}" data-phrase="{{phrase}}" bindtap="confirm">核对申请 · {{phrase}}</button>
+      <view class="secondary" bindtap="decide" data-link="{{item.link}}" data-action="withdraw">撤回清单</view>
+    </block>
+    <button wx:elif="{{!review}}" bindtap="review" data-link="{{item.link}}">核对商品和优惠</button>
+  </view>
+  <block wx:if="{{owner}}">
+    <view class="paper pick">
+      <input placeholder="输入货号、商品名或规格" value="{{query}}" bindinput="search"/>
+      <view class="hint" wx:if="{{!choices.length}}">没有找到，换个货号或规格试试</view>
+      <view wx:for="{{choices}}" wx:key="id" class="pair item">
+        <view><view class="strong">{{item.name}}</view>{{item.spec}} · {{item.detail}}<view class="hint">货号{{item.code}}</view></view>
+        <view class="adjust" wx:if="{{item.limit}}">
+          <view aria-role="button" bindtap="change" data-id="{{item.id}}" data-by="-1" class="{{item.qty?'':'dim'}}">−</view>
+          <text>{{item.qty}}</text>
+          <view aria-role="button" bindtap="change" data-id="{{item.id}}" data-by="1" class="{{item.qty===item.limit?'dim':''}}">＋</view>
+        </view>
+      </view>
+    </view>
+    <view class="footer">
+      <scroll-view scroll-y class="chosen" wx:if="{{picked}}">{{selectedText}}</scroll-view>
+      <button bindtap="invite" disabled="{{!picked}}">{{picked?'生成代选单 · '+picked+' 件':'请选择商品'}}</button>
+    </view>
+  </block>
+  <view class="lead" wx:if="{{orders.length && (owner || review)}}">到店订单</view>
+  <view wx:for="{{orders}}" wx:key="id" class="paper">
+    <view class="pair strong">{{item.id}} · {{item.assisted?'店主代选':'顾客自选'}}<text class="deal">{{item.status}}</text></view>
+    <template is="receipt" data="{{bill:item.receipt}}"/>
+    <block wx:if="{{item.pending}}">
+      <view class="hint">剩 {{item.minutes}} 分钟 · 超时自动关闭</view>
+      <button wx:if="{{!owner}}" bindtap="decide" data-id="{{item.id}}" data-action="simulate">模拟付款 {{item.receipt.due}}</button>
+      <view class="secondary" bindtap="decide" data-id="{{item.id}}" data-action="cancel">取消订单</view>
+    </block>
+  </view>
+  <view wx:if="{{!owner && !orders.length && !links.length && !review}}" class="paper">暂无订单，返回购物车选择商品即可结算。</view>
+</view>

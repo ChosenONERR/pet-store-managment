@@ -1,0 +1,16 @@
+<view class="trial-wallet">
+  <view class="trial-tabs">
+    <view class="{{!mine?'trial-active':''}}" bindtap="switchTab" data-tab="claim">领券中心</view>
+    <view class="{{mine?'trial-active':''}}" bindtap="switchTab" data-tab="mine"><text class="trial-mine">我的券<text wx:if="{{count}}" class="trial-count">{{count>99?'99+':count}}</text></text></view>
+  </view>
+  <view class="trial-note">本机模拟 · 全店通用 · 不支持真实支付或核销</view>
+  <view wx:for="{{rows}}" wx:key="id" class="trial-ticket">
+    <view class="trial-row"><text class="trial-title">{{item.title}}</text>
+      <text wx:if="{{mine}}">{{item.state}} · {{item.count}} 张</text>
+      <view wx:else class="trial-take" data-id="{{item.id}}" bindtap="claim">试领</view>
+    </view>
+    <view>{{item.terms}}</view>
+    <view class="trial-note">使用期（北京时间）{{item.time}}</view>
+  </view>
+  <view wx:if="{{!rows.length}}" class="trial-empty">{{mine?'还没有领券，去领券中心看看吧':'暂无可领优惠券'}}</view>
+</view>

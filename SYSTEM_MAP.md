@@ -1,5 +1,22 @@
 # 宠速星系统地图与脚本登记表
 
+- P4 本机第一段：node storefront/v2/checkout_p4_phone.mjs 基于 P3 游客包、withWorkbench、sample、checkout_unit、模拟钱包及 quote 构建 outputs/checkout_p4_demo_<随机串>/；checkout_p4_page.* 只从模拟购物车和工作台进入，checkout_p4.js 按宿主指定的虚构身份在进程内处理配对、核价、锁券、关单和模拟付款。checkout_p4.test.mjs 离线验证。仅读虚构商品、独立本地模拟券与勾选项，不改个人购物车、生产包、云数据、库存或财务。禁止用演示身份和模拟付款接真实交易、上传、自动清理或作为到账凭证。
+
+- P3 券卡复验：storefront/v2/checkout_coupon_phone.mjs、checkout_coupon_wallet.js、checkout_coupon_page.* 与 checkout_p3_phone.mjs 在验收包和离线包内组装横滑券卡、个人未过期券角标、购物车与复制清单统一抵扣。首页和购物车按本机模拟钱包或原限时店主函数读取，试领仍走原入口，复制仅写剪贴板，禁止核销和支付。checkout_coupons.test.mjs 覆盖勾选、金额及双入口。checkout_p3_live.mjs coupons-cards 依赖微信 CLI、原函数和名片校验，仅新建 outputs/checkout_p3_coupon01/cards/phone 与本机预览；不可盲目重跑，不续期、部署或改云数据。
+
+- P3 第四段本机模拟：店主确认 images 复验通过。storefront/v2/checkout_start.cmd → checkout_desk.*，本机登录后首页管理用 checkout_banners.mjs 自定义商品轮播搜索词，清空恢复原预设，旧验收服务不接受该字段。checkout_coupon_ui.mjs 调用同源 /coupons，checkout_coupon_store.mjs 和 checkout_banner_store.mjs 的版本文件写入 outputs/checkout_p3_coupons/vN.json，仅模拟 A/B 身份、创建/暂停/恢复/展示、试领和查看记录；无真实订单或核销。checkout_coupons.mjs 与离线工程共用分级金额校验、折扣优先、最优两券试算规则。checkout_banners_preview.cmd → checkout_banners_phone.mjs、checkout_coupon_phone.mjs、checkout_coupon_page.* 与 checkout_coupon_wallet.js，将本机轮播和券条款快照放入新游客工程，独立模拟钱包、首页领券/我的券和购物车试算，不复制后台试领记录。测试 checkout_coupons.test.mjs。严禁将本机限领当云端防超发、用模拟金额收款、将输出入库或上传。新云端联调及真机另行确认。
+
+- P3 图片隔离：storefront/v2/checkout_cover.wxml、.wxss 仅定位商品主图，加载时用专属类隐藏，避免编译后全局 wx-image 隐藏店标、轮播。checkout_camera.test.mjs 约束选择器。checkout_p3_live.mjs images 仅依赖原限时服务、微信 CLI 和已核对名片，新建 outputs/checkout_p3_live01/images/phone 与预览；不可盲目重跑，不部署、不覆盖、不续期、不上传正式版。
+
+- P3 首页复验：checkout_p3_live.mjs home 依赖微信 CLI、原 P3 限时函数及名片核验，仅新建 outputs/checkout_p3_live01/home/phone 与本机预览，不可盲目重跑。checkout_p3_phone.mjs 保留 onShow 店标及热词初始化，四张内置图直接引用，云图叠放。checkout_banners_phone.mjs 和 checkout_banners.mjs 统一预设搜索词，checkout_desk.js 显示搜索去向。checkout_p3_live.test.mjs、checkout_banners_phone.test.mjs 覆盖初始化与跳转。未修改正式包、云函数、云端配置或期限。
+
+- P3 独立云端验收（北京时间 2026-12-20 18:23:11 到期）：storefront/v2/checkout_p3_live.mjs deploy、template 已单次执行，禁止盲目重跑。依赖本机微信 CLI、CloudBase、原店主身份、checkout_live.cjs 登录与 shelf_caller.cjs，只部署无触发器 checkoutP3Trial（checkout_p3_live.cjs）。管理员私有 checkoutP3Trial/随机批次/ 下 login/ 存申请回执，images/ 按批放图片，home/ 存当前配置。只初始化内置轮播，读回一致。checkout_p3_desk.cmd 启动本机验收后台，手机确认后才允许发布到本批；checkout_desk.mjs、.js 区分模拟保存与验收发布，checkout_p3_phone.mjs 组装店主预览，首页重新显示时读取云端轮播，异常回退。checkout_p3_live.test.mjs 离线模拟。outputs/checkout_p3_live01/ 仅留本机；不入库、不公开、不续期、不替换正式功能或原预览，不接业务或支付。微信预览有效期独立。店主实机发布回读待验。
+
+- P3 第二段（替代下条的内存限制）：storefront/v2/checkout_start.cmd 启动本机回环后台，checkout_desk.mjs 经登录后用 checkout_banner_store.mjs 读写 outputs/checkout_p3_banners/vN.json，只含四个轮播位与压缩图。独占追加、防旧版本覆盖，损坏回退；测试和旧配对服务默认仍用内存。checkout_banners_preview.cmd → checkout_banners_phone.mjs 手动读取最近有效配置或默认轮播，基于 cameraDemo 新建 outputs/checkout_p3_demo_<随机串>/ 游客快照，按北京时间显示并按预设目标跳转，到店礼沿用原说明。依赖 Node 及原有图片模板。仅供本机开发工具；联系方式为模拟提示，不包含店主名片。不得自动清理、上传、提交产物、接生产或当成实时更新。测试 checkout_banners_phone.test.mjs。
+
+- P3 第一段 · 本机轮播编辑：storefront/v2/checkout_start.cmd → checkout_desk.mjs、.html、.css、.js，依赖 Node、本机回环登录和 checkout_banners.mjs。首页管理可换图、排序、预设入口、北京时间排期、试看，保留到店礼。仅登录后读写进程内模拟配置，有版本冲突校验；停止即失效。不得视为顾客发布或发券，不接业务库。测试 checkout_banners.test.mjs。
+- 验收包防回退：checkout_p2_live.mjs 在新建、复用及预览前调用 checkout_identity.mjs，比对指定本机原名片与 share-1.0.1-r5 手机包，核对店标、联系模板、找货页、到店礼；仅在新店主手机包使用已核验名片。缺失则停止，禁止泄露到游客工程、服务端、Git 和日志。checkout_identity.test.mjs 使用虚构名片。仅离线检查，不续期、不重跑历史部署、不发布。
+
 - P2 店主已确认隔离版真机验收通过。五六架 12 个规格、购物车扫码、主图与遮罩复验见 design/store_checkout_plan.md。78 项回归通过。仅提交开发文件、测试与计划，不提交试点数据或打印件。顾客正式码、微信外扫直达实测、全店贴签及发布另行确认。下一阶段 P3 首页与全店优惠券。
 
 - 2026-12-20 店主授权单次 24 小时验收。checkout_p2_live.mjs renew24 outputs/checkout_p2_live02 已执行，禁止重跑。核验原独立 checkoutP2Trial 后复用 live01/cover 手机包及 12 条映射，只写 live02 和该事件函数；checkout_p2_live.cjs 核验店主及起止时间，手机端图片截止同步。云端代码和匿名拒绝均已核验。北京时间 2026-12-21 13:54:36 截止，预览码独立有效；不自动续期、不发布、不提交私有文件。
@@ -1176,3 +1193,4 @@ Windows 计划任务
 - `D:\PetstarData\state` 已从离线备份恢复并正确联接。
 - 环境检查、消息桥测试、可靠性测试全部通过。
 - 计划任务经人工 `-Apply` 安装，手动跑一次同步且没有真实重复写入。
+- P3 新验收：storefront/v2/checkout_p3_live.mjs coupons-deploy 单次构建，禁止盲目重跑；coupons-desk 依赖微信 CLI、CloudBase、原店主确认，仅读写 checkoutP3CouponTrial 私有批次与 checkout_p3_coupon01 模拟券，outputs/checkout_p3_coupon01/ 不入库。禁止接正式数据、支付、核销。

@@ -5,18 +5,26 @@ import {createInterface} from "node:readline";
 import {pathToFileURL} from "node:url";
 import {spawn} from "node:child_process";
 import {ownerDesk} from "./checkout_owner.mjs";
+import {defaults,validate} from "./checkout_banners.mjs";
+import {bannerStore,localFolder} from "./checkout_banner_store.mjs";
+import {couponStore,operate} from "./checkout_coupon_store.mjs";
 
 const files = new Map([
+  ["/coupons.mjs", ["checkout_coupons.mjs","text/javascript"]],
+  ["/coupon-ui.mjs", ["checkout_coupon_ui.mjs","text/javascript"]],
+  ["/banners.mjs", ["checkout_banners.mjs","text/javascript"]],
+  ...["snack","food","care"].map(key=>["/"+key+".jpg",["../miniprogram/banners/"+key+".jpg","image/jpeg"]]),
   ["/", ["checkout_desk.html","text/html"]],
   ["/desk.css", ["checkout_desk.css","text/css"]],
   ["/desk.js", ["checkout_desk.js","text/javascript"]],
   ["/brand.png", ["../miniprogram/brand.png","image/png"]],
   ["/gift.jpg", ["shelf_share_gift.jpg","image/jpeg"]]
 ]);
-export function startDesk(now = Date.now, pairing = null) {
+export function startDesk(now = Date.now, pairing = null, storage = null, coupons = null) {
   const desk = ownerDesk("local-owner");
   const cookie = "petstarP1";
   let pending, session, failure;
+  let banners=defaults(), version=0;
   function finish(attempt,reason) {
     if (pending!==attempt) return false;
     pending = null;
@@ -46,7 +54,7 @@ export function startDesk(now = Date.now, pairing = null) {
   const server = createServer(async (req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.setHeader("X-Content-Type-Options","nosniff");
-    res.setHeader("Content-Security-Policy","default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader("Content-Security-Policy","default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     res.setHeader("Referrer-Policy","no-referrer");
     const send = (status,body={})=>{
       res.writeHead(status,{"Content-Type":"application/json; charset=utf-8"});
@@ -84,6 +92,29 @@ export function startDesk(now = Date.now, pairing = null) {
         return send(200);
       }
       if (!authorized) return send(403,{mobile:!!pairing,reason:id && id===failure?.id ? failure.reason : undefined});
+      if(req.url==="/banners") return send(200,storage?{...storage.read(),persistent:true}:{items:banners,version});
+      if(req.url==="/banners/save" || (coupons && req.url==="/coupons")) {
+        const chunks=[];
+        let bytes=0;
+        for await(const chunk of req) {
+          bytes+=chunk.length;
+          if(bytes>2500000) return send(413);
+          chunks.push(chunk);
+        }
+        let draft;
+        try { draft=JSON.parse(Buffer.concat(chunks).toString()); } catch { return send(400); }
+        if(session?.id!==id || session.until<=now()) return send(403);
+        if(req.url==="/coupons")return send(...(typeof coupons==="function"?await coupons(draft||{},now()):operate(coupons,draft||{},now())));
+        if(!draft || (!storage && draft.version!==version)) return send(409);
+        const error=validate(draft.items);
+        if(error) return send(400,{error});
+        if(storage){
+          const saved=await storage.save(draft);
+          return saved===null?send(409):send(200,{version:saved});
+        }
+        banners=draft.items;
+        return send(200,{version:++version});
+      }
       if (req.url === "/overview") return send(200,{...desk("local-owner",{action:"overview"}),remaining:session.until-now()});
       return send(404);
     } catch { send(500); }
@@ -94,7 +125,7 @@ export function startDesk(now = Date.now, pairing = null) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href===import.meta.url) {
-  const {server,confirm} = startDesk();
+  const {server,confirm} = startDesk(Date.now,null,bannerStore(localFolder),couponStore());
   server.once("listening",()=>{
     const url = "http://127.0.0.1:"+server.address().port+"/";
     console.log("宠速星 · 本机模拟后台",url);

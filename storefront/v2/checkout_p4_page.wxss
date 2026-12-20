@@ -1,0 +1,23 @@
+.order-page{padding:30rpx 26rpx;color:#302112;font-size:27rpx;line-height:1.55}
+.lead{font-size:40rpx;font-weight:750;margin:8rpx 0}
+.hint{color:#796449;font-size:24rpx;margin:6rpx 0}
+.paper,.notice{border-radius:26rpx;margin:24rpx 0;padding:24rpx 28rpx;background:white}
+.notice{background:#fff0bc;color:#713811;font-weight:600}
+.pair,.adjust{display:flex;justify-content:space-between;align-items:center;gap:16rpx}
+.pair{padding:8rpx 0}
+.pair>view{min-width:0;overflow-wrap:anywhere}
+.strong{font-weight:700;font-size:29rpx}
+.item{border-bottom:1rpx solid #eee4d3;padding:22rpx 0;margin-bottom:10rpx}
+.description{margin:14rpx 0;color:#644424}
+.deal,.due{color:#b73d19;font-weight:700}
+.due{border-top:2rpx dashed #e5d4b7;margin:12rpx 0;padding-top:18rpx}
+.due text{font-size:40rpx}
+.order-page button{margin:18rpx auto 0;font-weight:700;line-height:82rpx;background:#ffcd28;color:#302112}
+.order-page button[disabled]{background:#f8efd8;color:#806a48;border-color:#eddfc0}
+.secondary{text-align:center;color:#725334;padding:22rpx 0 6rpx}
+.pick input{background:#fff8e6;border-radius:38rpx;padding:18rpx 26rpx}
+.item .adjust{flex:none;min-width:186rpx}
+.adjust view{border-radius:50%;width:62rpx;line-height:62rpx;background:#ffcd28;font-weight:bold;text-align:center;font-size:32rpx}
+.adjust .dim{background:#f8efd8;color:#a28861}
+.footer{position:sticky;bottom:0;padding:16rpx 8rpx calc(18rpx + env(safe-area-inset-bottom));background:#fff9ee}
+.chosen{max-height:100rpx;font-size:24rpx}

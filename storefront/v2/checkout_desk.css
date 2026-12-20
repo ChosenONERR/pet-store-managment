@@ -62,6 +62,45 @@ dialog{width:min(430px,94vw);padding:32px;border-radius:22px;border:none;color:i
 dialog::backdrop{background:#24170469}
 form{float:right;font-size:24px}
 #receipt div{display:flex;justify-content:space-between;padding:12px 0;border-top:1px dashed #dcd6cb}
+.banner-grid{display:grid;grid-template-columns:minmax(290px,2fr) minmax(0,3fr);gap:20px;align-items:start}
+#banners>.tools{padding:0}
+#feedback{color:#87440f;min-height:44px;padding:10px 0;font-size:14px}
+#slides>div{display:flex;align-items:center;border-top:1px solid var(--line);padding:8px}
+#slides button:first-child{flex:1;text-align:left;font-weight:bold}
+#slides small{margin-left:32px;font-weight:400}
+#slides [aria-pressed=true]{background:#fff0bf;box-shadow:inset 4px 0 var(--gold)}
+#banners button:disabled{opacity:.4;cursor:default}
+#art{margin:0 20px;position:relative;aspect-ratio:700/304;container-type:inline-size}
+#art img{width:100%;height:100%;object-fit:cover;position:absolute;border-radius:18px}
+#giftText{position:absolute;top:12%;left:6%;font-size:3.7cqw;font-weight:bold}
+#giftText strong{display:block;font-size:6cqw}
+#settings{border:none;padding:18px 20px;min-width:0;margin:0}
+#settings .tools{padding:0;align-items:end}
+#settings label{display:block;font-size:14px}
+#settings select,#settings input{display:block;width:100%;font:inherit;padding:9px;margin:6px 0 14px;border:1px solid var(--line);border-radius:9px}
+#settings .tools label{flex:1;min-width:0}
+#restore{margin-bottom:14px}
+.dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+@media(max-width:1080px){.banner-grid{grid-template-columns:1fr}}
+#coupons>.tools{padding:0}
+#couponMessage{min-height:44px;padding:10px 0;color:#87440f}
+.coupon-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,32%);gap:20px;align-items:start}
+#offer{float:none;font-size:15px;margin-bottom:18px}
+.coupon-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;padding:0 20px}
+#coupons input:not([type=checkbox]),#coupons select{display:block;width:100%;border:1px solid #d3caba;background:white;color:inherit;font:inherit;border-radius:10px;margin-top:6px;padding:9px}
+#coupons input[type=checkbox]{width:auto;accent-color:var(--ink)}
+#coupons button:disabled{opacity:.55;cursor:default}
+#couponList article{padding:18px 20px;margin-bottom:14px;border-left:6px solid var(--gold)}
+#couponList article .tools{padding:4px 0}
+#couponList summary{cursor:pointer;font-size:14px}
+#couponList details{border-top:1px dashed var(--line);padding-top:12px}
+#couponList article strong{font-size:21px}
+.simulator{position:sticky;top:18px;padding:20px;background:linear-gradient(var(--gold) 6px,white 6px)}
+#actor{margin-bottom:18px}
+#bestQuote{padding:18px 0;margin:16px 0;border-block:1px dashed #d3caba}
+#bestQuote strong{display:block;font-size:25px;color:#a03814}
+#refreshCoupons{margin-top:12px;background:#fff1c3}
+@media(max-width:980px){.coupon-layout{grid-template-columns:1fr}.simulator{position:static}}
 @media(max-width:880px){
 .ticket,#desk{display:block}
 .stub{border:none;min-height:260px;padding:28px}

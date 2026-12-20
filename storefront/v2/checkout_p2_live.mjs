@@ -1,5 +1,6 @@
 import {settings,tcb} from "./shelf_private.mjs";
 import {cameraDemo} from "./checkout_camera.mjs";
+import {withIdentity,checkIdentity} from "./checkout_identity.mjs";
 import {checkedHistory} from "./checkout_baseline.mjs";
 import {openPilot} from "./checkout_labels.mjs";
 import {printRows} from "./checkout_print.mjs";
@@ -40,12 +41,15 @@ async function run(){
     const files=await cameraDemo();
     const source=await readFile(old+"/cover/phone/mini/source.js","utf8");
     assert(source.includes(String(prior.start+7200000)));
-    await mkdir(dir);
     for(const key of files.keys()){
+      if(key==="mini/owner.js"||key==="mini/owner.png")continue;
       const bytes=key==="mini/source.js"?source.replace(String(prior.start+7200000),String(start+duration))
         .replace("petstar:p2:"+prior.start,"petstar:p2:"+start):await readFile(old+"/cover/phone/"+key);
-      await save(dir+"/phone/"+key,bytes);
+      files.set(key,bytes);
     }
+    const renewed=await withIdentity(files);
+    await mkdir(dir);
+    for(const [key,data] of renewed)await save(dir+"/phone/"+key,data);
     await save(server+"/project.config.json",JSON.stringify({appid,compileType:"miniprogram",cloudfunctionRoot:"functions/"}));
     await save(fn+"/package.json",await readFile(base+"/package.json"));
     await save(fn+"/shelf_caller.cjs",await readFile(new URL("shelf_caller.cjs",import.meta.url)));
@@ -68,7 +72,7 @@ async function run(){
         name:r.title,category:shelf+"号架",gallery:[],variants:[]}};
     });
     assert.equal(rows.length,12);
-    const files=await cameraDemo();
+    const files=await withIdentity(await cameraDemo());
     const project=JSON.parse(files.get("project.config.json"));
     files.set("project.config.json",JSON.stringify({...project,appid,projectname:"宠速星 P2 店主验收"}));
     files.set("mini/source.js",await phoneSource(env,Date.now(),history.at(-1).info.revision));
@@ -108,7 +112,7 @@ async function run(){
   let phone=dir+"/phone",qr=dir+"/preview.png";
   if(["refresh","sheet","cover"].includes(mode)){
     const dest=dir+"/"+(mode==="refresh"?"rescan":mode);
-    const files=await cameraDemo();
+    const files=await withIdentity(await cameraDemo());
     const {history}=await checkedHistory();
     const snapshot=history.filter(h=>h.info.at<=p.start).at(-1);
     assert(snapshot&&p.rows.length===12);
@@ -127,6 +131,8 @@ async function run(){
       await save(phone+"/"+key,data);
     }
   }
+  stage="identity";
+  await checkIdentity(phone);
   stage="preview";
   wx("preview --project "+phone+" --qr-format image --qr-output "+qr);
   assert((await readFile(qr)).length>500);

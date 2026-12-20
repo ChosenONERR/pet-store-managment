@@ -183,6 +183,18 @@ test("扫码详情使用全部商品同款遮罩，面板在上，两处详情�
   for(const key of ["closeScan","undoScan","scanNext"])assert(actions.includes('bindtap="'+key+'"'));
 });
 
+test("商品主图的定位和透明度不能命中店标、轮播等普通图片",async()=>{
+  const files=await cameraDemo();
+  const css=files.get("mini/checkout_cover.wxss");
+  for(const [,selector] of css.matchAll(/([^{}]+)\{[^{}]*\}/g))
+    assert.match(selector.trim(),/^(?::host|\.checkout-cover-[a-z-]+)$/);
+  assert.match(css,/\.checkout-cover-loading\s*\{[^}]*opacity:\s*0/);
+  const markup=files.get("mini/checkout_cover.wxml");
+  assert(markup.includes('class="checkout-cover-photo {{loaded?\'\':\'checkout-cover-loading\'}}"'));
+  for(const key of ["mini/contact.wxml","mini/pages/home.wxml"])
+    assert(!files.get(key).includes("checkout-cover-loading"));
+});
+
 test("主图只取已验收商品，按版本和规格校验，断网不影响原价及试点查找",async()=>{
   const product={id:"a",spec:"30 根",code:"5002",originalPrice:22.99};
   const code=(await readFile(new URL("checkout_p2_source.js",import.meta.url),"utf8"))
