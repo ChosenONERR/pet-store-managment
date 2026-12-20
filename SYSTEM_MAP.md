@@ -1,5 +1,9 @@
 # 宠速星系统地图与脚本登记表
 
+- 2026-12-20 [到店自助购物 P0](design/store_checkout_p0.md)：手工运行 `node storefront/v2/checkout_baseline.mjs`，用 Node 标准库和 cloud_catalog/shop_index 只读本机 outputs/xingban_shelf_private/batches/ 的版本 3 清单、回执及 xingban_shelf_candidate/active.json。核对详情、改号、同键换品及五六架试点数量，仅终端汇总；checkout_baseline.test.mjs 用合成商品回归。无文件写入、网络、定时触发、发码、发布或数据库变动。不能据此认定线上版本、实时库存或已开放支付。
+
+- 2026-12-20 [到店自助购物开发计划](design/store_checkout_plan.md)：小程序二期已立项，续做先读 P0 和末尾进度表。店主申办支付；先用五六架试扫码，后验收自选、代选与支付核销。仅计划文档，无运行入口或任务变更，不写业务数据、不接门禁、不部署。旧讨论保留为历史记录。
+
 - 2026-12-19 商品函数依赖修复：原商品任务 storefront/v2/shelf_private.mjs bundle 与 shelf_customer.mjs functionsFor 共用 catalogPackage，在两个商品包的 package.json 直接固定并覆盖 xml2js 间接依赖 sax 为 1.8.1，避免远程安装拉入要求 Node 22 的 2.0.0。仅使用已核准批次；不改变心愿包、运行时、准入或美团导出。中断批次须先比对云端包、回读图及拒绝测试，不得重放或手填成功。验证：shelf_private.test.mjs、shelf_customer.test.mjs。
 
 - 到店礼 r5：storefront/v2/shelf_share.mjs --build/--check 现对应 share-1.0.1-r5/phone/；本地固定赠品，首页轮播点击显示通用插画与每次到店规则，shelf_share.js 仅点复制才写店主微信号，不读取剪贴板、收照片、核销、查库存或自动发布。shelf_share.test.mjs 覆盖弹窗、复制和单页隔离。原海报目录下 shop-v2-visit.html 使用新插画和原官方码排印同名 PDF；不印固定赠品，须上线后实扫再投放。
