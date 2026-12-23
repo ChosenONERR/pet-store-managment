@@ -1,0 +1,6 @@
+page{background:#fff9ee}
+.refresh,.expand{color:#805018;font-weight:600;flex-shrink:0;padding:16rpx 0}
+.summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.waiting{color:#ab430b}
+.number{word-break:break-all}
+.order-page button.refund{background:#fff8f4;color:#a33513;font-size:28rpx}

@@ -1,5 +1,132 @@
 # 宠速星系统地图与脚本登记表
 
+- 2026-12-23 店主反馈：商城实付一分 01 双微信真机验收通过。仅登记反馈，未另查商户流水；账单对账及自提上报条件仍待核验。禁止重开。
+
+- 商城实付一分 01 已部署（严禁重跑）：storefront/v2/checkout_p5_cent_live.mjs 手动单次部署已锁，cent_host.cjs 由原订单入口、私有支付服务与定时器调用，依赖 CloudBase、微信支付与原双微信。仅管理员集合 checkout_p5_cart_centmall01 及补查/列表索引，写本批订单、券、交接、单次支付和退款标记；限一笔一分及对应一次原路退款，不动历史记录和正式库存。北京时间 2026-12-23 12:13:08 停新支付，12:28:38 停受理，12:29:08 窗口结束。无自动发起支付或退款，过期未决另核查。
+
+- 商城一分联调候选（仅本地）：storefront/v2/checkout_p5_cart_order.mjs 的 cartOrderService 仅对 checkout_p5_cart_centmall01 限定双成员、满98减97.99单券、跨退款单次建单。手动 node --test storefront/v2/checkout_p5_cart_order.test.mjs；依赖内存事务、模拟商户和 cart_bill，仅读写合成订单、钱包、草稿、活动和一次性占用。禁止重置占用、部署、真实交易、正式库存及历史单操作。
+
+- 2026-12-23 店主确认商城双微信模拟 01 真机验收通过，详见 design/store_checkout_plan.md。仅登记反馈，无新增部署、资金或库存操作。
+
+- 商城双微信模拟 01（不可重跑）：storefront/v2/checkout_p5_mall_live.mjs 仅手动 verify，依赖 CloudBase CLI 和原双微信配置。checkout_p5_mall_trial.cjs 为 checkoutP5MallTrial 入口，仅管理员集合 checkout_p5_cart_mall01 读写模拟券、订单和流水；outputs/checkout_p5_mall01/phone、server 保留待确认，2026-12-23 北京时间 11:32:18 停收。不接真实支付、正式库存、代选或旧订单，不续期。
+
+- 商城发券整合（仅本地）：storefront/v2/checkout_p5_cart_phone.mjs integratedPhone 工作台、领券页经 cart_access/cart_wx 进入 cart_order；依赖服务端 policy.ticketCampaign（缺省关闭、单场每微信限一张）及 shopOwner。模拟事务读写 campaign 计数、暂停状态与本人 wallet。手动 node --test storefront/v2/checkout_p5_cart_order.test.mjs。不得复用活动号改条款、接真实资金、开线上活动或改云库。
+
+- 商城已领券整合（仅本地候选）：storefront/v2/checkout_p5_cart_phone.mjs 的 integratedPhone 基于 cloudPhone 生成内存包；cart_access、cart_order 的 myTickets 仅读本人 wallet 投影，cart.js 结算后刷新。手动 node --test storefront/v2/checkout_p5_cart_order.test.mjs 使用合成货架、模拟商户和内存事务。不得部署、发券、连接旧验收或真实资金。
+
+- 无人值守模拟 01（禁止重跑）：storefront/v2/checkout_p5_auto_live.mjs 仅 verify，CloudBase CLI 只读管理员集合 checkout_p5_cart_auto01 心跳。checkout_p5_auto_trial.cjs 为 checkoutP5AutoTrial 云端入口，原购物车 tick + 合成支付通道，2026-12-23 北京时间 01:15–01:20 每分钟触发，03:13:09 停收。仅读写隔离模拟订单、券、草稿、流水及心跳；outputs/checkout_p5_auto01/revised 为部署包，首包未部署。禁接真实支付或历史单、不续期、不自动删除。
+
+- 超时验收 01（不可重跑）：storefront/v2/checkout_p5_timeout_live.mjs 仅手动 verify，依赖 CloudBase CLI、原双微信配置和购物车包。checkout_p5_timeout_trial.cjs 供 checkoutP5TimeoutTrial 使用，仅管理员集合 checkout_p5_cart_timeout01 合成数据。首次看单初始化，60 秒后刷新触发原单恢复，另一单仅店主模拟补查。北京时间 2026-12-23 02:59:51 停收，不续期、不接资金、历史单、履约或定时任务，outputs/checkout_p5_timeout01 保留待确认。
+
+- P5 超时关单、放券与店主补查（仅本地候选）：`storefront/v2/checkout_p5_cart_order.mjs` 复用 cart_backend 定时器、cart_pay 验签和 reconcilePayment；cart_access、cart_phone、center.js/.wxml 接入店主订单详情「核对微信付款」。仅查同环境同商户原单，自动查单耗尽后仅指定店主能补查，复用 next 限频。超时且微信未付才尝试关单，查实 CLOSED 后原订单和锁券一起释放，查实支付则记流水和核销。沿用订单、草稿、钱包、交易及短时请求交接记录。手动 `node --test "storefront/v2/checkout*.test.mjs"` 仅合成回归；禁止手动改为已付、强制放券、重收、代交货、部署或修改历史单和财务数据。
+
+- P5 购物车交易账单核对（离线候选）：`storefront/v2/checkout_p5_cart_bill.mjs` 的 `reconcileCartBills({appid,mchid,orders,bills})`，依赖 cart_refund.boundRefund；仅手动传入本商户同范围完整购物车订单快照及各日 `{date,text}` 普通商户 ALL 账单原文（含原支付日）。按日核汇总，按 AppID 核交易与退款，返回分单位合计或脱敏差异，结构错误拒绝。仅 `node --test storefront/v2/checkout_p5_cart_order.test.mjs` 合成验证，不联网、不落账单、不操作业务数据，不用于确认付款、退券、结算或经营入账；实际数据接入另批。
+
+- P5 微信自提上报候选（仅离线）：storefront/v2/checkout_p5_cart_order.mjs 首次店主确认交货事务写 pickup.report，checkout_p5_cart_pay.mjs 复用验签查单及 reconcilePayment，仅私有宿主绑定 shipping 并启用后通过注入 post 发送自提信息；checkout_p5_center.js/.wxml 店主查看结果。checkout_p5_cart_order.test.mjs 合成测试，不存原始微信身份，不自动重发，不补报历史单，不代确认收货。未连接平台、未部署。
+
+- P5 售后模拟 01（不可重跑）：storefront/v2/checkout_p5_after_live.mjs 仅手动 verify，依赖 CloudBase CLI、P4 身份摘要与购物车候选包；checkout_p5_after_trial.cjs 为 checkoutP5AfterTrial 入口，原双微信查询、店主模拟退款，仅管理员集合 checkout_p5_cart_after01 读写合成订单、券及模拟流水。outputs/checkout_p5_after01/phone 供本机预览。2026-12-23 北京时间 02:04:42 停收，禁止续期、接真实支付或改旧记录。
+
+- P5 购物车整单售后（本地候选）：storefront/v2/checkout_p5_center.js/.wxml/.wxss、checkout_p5_cart_phone.mjs 为店主确认及双端状态入口，checkout_p5_cart.js 恢复原单不重复支付。cart_access/cart_wx 验证请求，checkout_p5_cart_order.mjs 在私有端校验店主、付款凭证、提货状态和原券，独立 allowRefund 与 policy.returnValidCoupons 默认关闭。checkout_p5_cart_pay.mjs、checkout_p5_cart_backend.mjs 复用私有 SDK 与验签；checkout_p5_cart_refund.mjs 复用 reconcileRefund。仅店主确认触发一次申请；定时器仅查询原退款号，查实原路成功才在原集合事务写订单、退款流水和原券状态。顾客仅见本人结果，不返回商户退款号。checkout_p5_cart_bundle.mjs 仅打包候选；checkout_p5_cart.test.mjs 与 checkout_p5_cart_order.test.mjs 使用离线替身。禁止据此部署、启用真实退款、重跑旧验收、改库存或财务。
+
+- P5 双微信订单中心 01（已部署，不可重跑）：storefront/v2/checkout_p5_center_live.mjs 仅保留手动 verify，依赖本机 CloudBase CLI、P4 双身份策略及购物车候选包。outputs/checkout_p5_center01/phone 为测试工程；checkoutP5CenterTrial 由 checkout_p5_center_trial.cjs 处理两身份查单、店主模拟交货，首次授权查单事务初始化两笔合成订单。仅读写管理员集合 checkout_p5_cart_center01；2026-12-22 北京时间 21:48:36 停收，不续期、不读写历史订单、不接支付、库存及真实履约。checkout_p5_cart_order.test.mjs 合成身份验证。
+
+- P5 顾客订单中心与店主订单管理（本地候选）：storefront/v2/checkout_p5_cart_phone.mjs 的 installCartCheckout 安装 checkout_p5_center.js/.wxml/.wxss，复用 P4 账单展示、工作台和代选页。购物车「我的订单」、店主「订单管理」经 checkout_p5_cart_wx.mjs、checkout_p5_cart_access.mjs 及私有 checkout_p5_cart_order.mjs 读取同环境同商户购物车订单、草稿、用券与付款凭证；复用短时请求交接记录。顾客仅本人，店主须为服务端 policy.shopOwner 指定成员；确认交货还需 allowPickup 明确开启，事务仅首次写订单 pickup 时间与操作人摘要，不代替微信履约。checkout_p5_cart_bundle.mjs 仅列候选索引；node --test storefront/v2/checkout_p5_cart.test.mjs storefront/v2/checkout_p5_cart_order.test.mjs 使用合成数据。不得据此部署、建索引、改历史交易、收退款、改库存或上报真实履约。
+
+- P5 购物车实付 02（不可盲目重跑）：storefront/v2/checkout_p5_cart_live.mjs 手动 init/deploy/bind/verify，依赖既有 CloudBase CLI、商户私有函数和通知、购物车结算包；checkout_p5_cart_host.cjs 接单、查单与限时补查；checkout_p5_cart_preview.mjs 调微信开发者工具生成本机预览。仅 checkout_p5_cart_live02 管理员集合及索引、唯一一次预支付占用、验收券与订单；outputs/checkout_p5_cart_live02/ 保存独占包与版本（pay_bound 为角色修订）。仅店主一分，禁止重复部署、续期、改历史交易、退款或发布。
+
+- P5 购物车一分专项：node --test storefront/v2/checkout_p5_cart_order.test.mjs，复用购物车、订单、券、支付适配及内存替身，核验双击唯一订单、查实后清车与核销。合成满 98 减 97.99 仅供本地测试，不发真实券、不部署、不收款。
+
+- 12 月 22 日充值后另授权一次重试（不可盲目重跑）：storefront/v2/checkout_p5_refund_live.mjs 的 retry 仅更新原私有支付函数，依赖下述 CLI、原单与验签模块，微信原支付成功且原退款不存在时，签名审批、原单版本条件写、同号同参数限一次；保留 retry_ 标记。之后只用 audit/check 查验并同步原单，不新建支付或退款单号，不变更权限或顾客端。
+
+- P5 店主原路退款专项（不可盲目重跑）：storefront/v2/checkout_p5_refund_live.mjs，CloudBase CLI 3.10.1、原 prepay02 回执、私有支付/补查及微信验签模块。仅本次核账一分，在 checkout_p5_wechat_notice01 原单占用并发起一次，未确认受理；已移除 submit，支付函数已切为只查。inspect/lock 是切换只查版前的一次性核对与部署，已结束，不得重用。限时手动 audit 读取原支付和原退款，查退成功后通过 check 验签核对并更新原单。outputs/checkout_p5_refund01/ 存本批包和版本、占用标记，不入库。禁止重提、改权、开支付、触碰其他订单或公开入口。
+
+- P5 正式候选的微信调用适配（仅离线）：storefront/v2/checkout_p5_cart_bundle.mjs 的 order、private、timer 入口导出 bindWx，由 checkout_p5_cart_wx.mjs 读取受信宿主的环境、独立私有目标、微信 SDK 与上下文，过滤平台附加字段、隔离 cartRequest、兼容 requestID。沿用 checkout_p5_cart_access 的本人校验与一次性转交，以及 cartBackend 的验签和事务；不新增集合或权限。手动运行 node storefront/v2/checkout_p5_cart_bundle.mjs 后，用 node storefront/v2/checkout_p5_cart_order.test.mjs 加产物目录名核对，仅读源码、生成本地候选、使用合成数据；不得自动部署、实付、退款、复用过期批次。
+
+- 01 批订单入口误拒绝修订：仅 checkoutP5CartOrder 使用 checkout_p5_cart_trial.cjs 的 order_v5 版本，保留 private_v4 与 timer_v4。保留环境、本人双上下文及敏感参数校验，仅转交核价商品或结算引用，忽略无关平台字段。原预览继续使用；checkout_p5_cart_trial_live.mjs 再次锁定仅核验，禁止重跑更新、续期、实付。
+
+- 店主专用购物车 01 预览：仅经授权手动运行 node storefront/v2/checkout_p5_cart_trial_phone.mjs preview，核对 settings 与本批 order_v4 时限，写本批 phone/ 和临时预览图，依赖微信开发者工具。仅调用 checkoutP5CartOrder 核价、创建和查回测试单；不含支付、退款或发布能力，不保存预览图到仓库。
+
+- P5 购物车 01 实际部署后已锁定脚本，只保留 verify（无身份调用核验）、audit（只读权限、版本、索引、触发器及检查记录）可执行；下述创建步骤仅作历史登记。原始包、后台修订包和三个入口的最终 v4 包均保留在本批本地目录。仅后台按宿主环境核对定时及跨函数调用，顾客必须有真实微信上下文。SDK 应答取 requestID，独立 cartRequest 仍需匹配消费限时摘要。禁止重复部署、重启窗口及任何资金操作。
+
+- P5 购物车云端联调 01（限时、专项不可盲目重跑）：storefront/v2/checkout_p5_cart_trial_live.mjs 依赖 shelf_private.settings 店主登记、现有 CloudBase CLI 和 cart_bundle 白名单。仅凭本批明确授权按 preflight、init（index 仅中断后核实）、restrict、deploy、schedule、verify、audit 分步执行；outputs/checkout_p5_cart_trial01/ 记录同一窗口与校验摘要。只创建 checkout_p5_cart_trial01 管理员集合和 cart_pending_due 索引，保留旧权限，仅为 checkoutP5CartPrivate01、checkoutP5CartTick01 追加客户端禁调规则；checkoutP5CartOrder 由 checkout_p5_cart_trial.cjs 核对登记微信，私有端只按合成货架核价、保存待付款原单并恢复。定时器限本批年月日时分，核查未尝试支付的测试单，仅记录转交摘要与检查时间、笔数，服务端距两小时结束 30 秒停止接收。无商户绑定、无支付和退款、无公网通知、无生产库存及财务读写，禁止续期、覆盖其他资源、生成预览或公开发布。离线验证 node --test storefront/v2/checkout_p5_cart_trial.test.mjs。
+
+- P5 顾客支付隔离联调包（仅本地源码，不可直接部署）：手动执行 node storefront/v2/checkout_p5_cart_bundle.mjs，只读 v2 白名单模块，新建 outputs/checkout_p5_cart_bundle_<随机后缀>/ 下四份 index.mjs 和权限/索引清单，不读配置、不写云端。order 依赖 shelf_caller 和当前微信上下文；timer 限指定触发器；checkout_p5_cart_access 用独立管理员集合的事务短时转交请求，只存摘要和期限，消费后不可重用。relay 仅由 checkout_p5_cart_relay 转发通知原文。private 依赖受信宿主提供的商户 SDK、核准货架、订单集合与已验证的服务间调用，处理结算、通知和补查。禁止公开私有入口、带入商户配置、复用原一分通道、注册任务、联网交易或自动部署。离线复验：node storefront/v2/checkout_p5_cart_order.test.mjs 后接本次生成的目录名（不含路径），核对源码再加载四份入口。
+
+- P5 顾客私有支付后台（本地候选、未部署）：storefront/v2/checkout_p5_cart_backend.mjs 的 cartBackend 供受信宿主分别绑定 customer、notice、timer；依赖私有端注入独立微信支付 SDK 工厂、限域传输、商户配置、核准目录和管理员集合。cartNoticeRelay 只转发 /p5/cart/notify 原文至独立私有入口，复用 checkout_p5_notice 的限长校验和 checkout_p5_wechat 验签解密；通知核对通过后只在 checkout_p5_cart_order 的原单写入催查信息，禁止直接记账。timer 仅预设私有触发器，每次最多 5 笔，事务认领到期原单，查实后更新订单、微信流水及券；重复查询达上限保留锁券并标记待核对。禁止混用客户端与私有接口、公开密钥、启用定时任务、接入固定一分通道或盲跑部署。验证 node --test storefront/v2/checkout_p5_cart_order.test.mjs，合成 SDK 和本地传输。
+
+- P5 顾客收银台、核销与关单（本地候选，未部署）：storefront/v2/checkout_p5_cart_order.mjs 的 cartOrderHandler 仅导出顾客操作，cartOrderService(...).recover 限受信后台用已存身份摘要与结算引用查原单。checkout_p5_cart_pay.mjs 依赖宿主显式注入的私有通道、商户及应用范围、微信支付公钥和开关；复用 checkout_p5_wechat 验签及 checkout_p5_reconcile 判定，无默认网络通道。仅新建订单的事务成功提交后返回一次预支付指令；resolve 或后台补查触发原单查询，超时且确认为未支付才申请关单、再查。拟在独立顾客集合内同事务写商户交易流水占用（transaction）、order 及 wallet，确认已关闭才解锁，不写经营财务表。禁止把 recover 暴露给客户端、用手机回执记账、重试扣款、启用定时任务、修改一分钱通道或实退。验证 node --test storefront/v2/checkout_p5_cart_order.test.mjs，仅临时测试密钥及合成应答。
+
+- P5 顾客订单后台（本地候选，未部署）：storefront/v2/checkout_p5_cart_order.mjs 的 cartOrderHandler 是 checkoutP5CartOrder 事件处理入口，依赖宿主注入微信云上下文、独立管理员集合、核准货架读取器、准入与新建单开关（默认关闭）。shelf_caller 校验登记身份，shelf_reader 复核批次，checkout_p5_orders 的 priceItems 与 checkout_coupons 按分核价。购物车 checkout_p5_cart.js 调用 preview / submit / resolve；前两项分别生成报价、事务建单锁券，后一项恢复原单或撤销未提交报价。拟在独立 checkout_p5_cart_ 前缀集合按顾客摘要读写 cart、draft、order、wallet；不存原始微信身份。无定时任务、无商户调用，不读写经营数据，不得接一分验收单、运行部署、对客开放或按时间直接放券。离线验证：node --test storefront/v2/checkout_p5_cart_order.test.mjs。
+
+- P5 购物车微信结算候选版（仅本地，未启用）：storefront/v2/checkout_p5_cart_phone.mjs 的 installCartCheckout(files,{env}) 显式组装候选页面，依赖已有选购码入口、购物车、checkout_p5_cart.js 和 checkout_p5_cashier.cjs。生成的 cart_service 仅约定独立 checkoutP5CartOrder 的 preview/submit/resolve，不接固定一分钱服务。点击结算重核勾选行、单价与券；确认前不提交，提交前在本机购物车键 :checkout-p5 下暂存结算引用和商品优惠摘要；回前台或查原单只恢复，不再拉起支付。已核实后清结算引用，仅移除未改动的已购行。checkout_p5_orders.mjs、checkout_p5_payment.mjs 在合成后台按身份恢复原单，未建单则撤销该报价。验证：node --test storefront/v2/checkout_p5_cart.test.mjs storefront/v2/checkout_p5_payment.test.mjs。未新增云端服务、集合、权限或任务；禁止用模拟后台收款、打包商户代码、自动启用或实退。
+
+- P5 02 单笔原路退款（仅本地代码，未部署）：后台入口 storefront/v2/checkout_p5_cloudbase_pay.mjs 的 wechatRefundHost；checkout_p5_refund.mjs 联合 restricted、pay_common、gateway、微信支付 SDK 和原订单私有集合。仅在账单摘要匹配、独立限时审批后，允许后台人工申请原单 1 分全退一次。运行时只更新原单退款记录、单次授权摘要、版本及补查/复核状态；验签通知只催查，定时器只查单。禁止客户端申请、超时重提、改经营账或盲跑部署。checkout_p5_{prepay,notice,restricted}_live.mjs 仅补打包依赖，未执行。离线验证：node --test storefront/v2/checkout_p5_cloudbase_pay.test.mjs（合成订单与本地应答）。
+
+- 到店自助购物续做：先对照 design/store_checkout_plan.md 的阶段表、最新证据和授权范围再行动。P5 第 06 批已完成真机与云端只读复核，不再新增同类模拟批次。
+- P5 单笔真实验收 02（优先于历史记录）｜storefront/v2/checkout_p5_prepay_live.mjs 依赖 CloudBase CLI 3.10.1、微信开发者工具、shelf_private、原两份范围记录及已核实的三个部署版本。prepare、seed、pay/tick/order、verify、preview、release 仅本批按序一次，禁止盲目重跑；outputs/checkout_p5_prepay02/ 仅本机留存。仅在 checkout_p5_wechat_notice01 插入新锁单并按原值条件放行，旧单不变。只更新订单、支付及补查代码，保留原权限、通知和凭据。扫码只读；仅登记店主主动点微信支付可尝试一次一分钱，未决只查原单。禁止续期、重下单、退款、发布顾客端或改经营数据。
+- P5 店主身份复核修订｜只更新 checkoutP5WechatOrder 的 storefront/v2/checkout_p5_cloudbase_pay.mjs。wechatOrderHandler 从微信云事件提取操作和单号，不用附带信息判身份；依赖 shelf_caller、wx-server-sdk、原管理员锁单。真机「重新检查」走 status 只读原单，日志仅固定阶段码，不记录请求、身份或支付参数。错误身份、错环境、改价或自放行仍拒绝。验收期不变，禁止续期、换单、实付或重跑原部署。原 outputs/checkout_p5_prepay01/order 和 verified.json 为修订前快照，不能用来覆盖现版。验证 node --test storefront/v2/checkout_p5_cloudbase_pay.test.mjs。
+- P5 一分钱店主验收（当前状态优先于下列历史记录）｜storefront/v2/checkout_p5_prepay_live.mjs 仅本批分步执行 prepare、seed、pay、tick、order、verify、preview，inspect 只读；禁止盲目重跑或续期。依赖本机 CloudBase CLI 3.10.1、微信开发者工具、原受限依赖清单及旧锁单标识；outputs/checkout_p5_prepay01/ 只存本机包与校验记录。保留旧单，checkout_p5_wechat_notice01 仅管理员新增一条未放行订单；checkoutP5WechatOrder 只认登记店主，checkout_p5_prepay_phone.mjs 扫码仅发 status，只读该单。授权条件由云端核对，预支付及查单必须匹配 released=true；本批未放行。仅更新原私有支付与补查代码，不改通知路由、凭据、权限、定时任务或营业版本。禁止自动付款、退款、对账写入和上传验收材料。实际交易和退款分别确认。验证：node --test "storefront/v2/checkout*.test.*"。
+- P5 店主单笔预支付（本地接线，未部署）｜storefront/v2/checkout_p5_cashier.cjs 显式点击后经 checkout_p5_cloudbase_pay.mjs 的 wechatOrderHandler 核对登记身份；checkout_p5_prepay.mjs 的 authorizeCall / privatePrepay 用管理员锁单的单次授权对接 checkout_p5_restricted.mjs，依赖 wx-server-sdk、CloudBase JS SDK、wechatpay-node-v3 2.2.1 与 checkout_p5_pay_common.mjs。只允许固定一分的 JSAPI 预支付和原单查询，锁单写授权摘要及截止时间、消费标志和已核实状态，不保存原始身份、授权原文或签名报文。禁止客户端直调、退款、自动重发预支付、修改旧锁单或直接部署。node --test storefront/v2/checkout_p5_cloudbase_pay.test.mjs 使用本地替身；新包需包含 checkout_p5_prepay.mjs，不可重跑旧发布脚本。
+- P5 单笔订单与回调｜storefront/v2/checkout_p5_notice_live.mjs 是本次专用部署脚本（prepare、db、pay、tick、notice、schedule、route 各一次，不可盲目重跑）。依赖 CloudBase CLI 3.10.1、shelf_private、原受限包、wx-server-sdk 和 @cloudbase/js-sdk；outputs/checkout_p5_notice/ 仅本地保留发布文件。checkout_p5_notice.mjs 对应独立 checkoutP5WechatNotice，仅允许 /p5/wechat/notify 的 POST 原始付款及退款通知，签名头和原文送私有函数核验；不转发客户操作。checkoutP5WechatRecovery 本次固定日期查读，checkout_p5_wechat_notice01 仅管理员一条过期未支付锁单，noticeOnly=true、routesVerified=false。无真实商户请求，不写券、财务或旧集合；禁止开放原函数、启用真实下单退款或把默认域名当正式生产入口。node --test storefront/v2/checkout_p5_notice.test.mjs storefront/v2/checkout_p5_cloudbase_pay.test.mjs。
+- P5 签名通知→单笔锁单（仅本地，未部署）｜storefront/v2/checkout_p5_restricted.mjs 的 listen / restrictedPayment 可由服务端启动时注入 bindNotice，接收原始 POST；checkout_p5_pay_common.mjs 的 paymentCallback 用 checkout_p5_wechat.mjs 验签解密；checkout_p5_cloudbase_pay.mjs 的 wechatNoticeTarget 通过 wx-server-sdk 访问预绑定管理员集合，核对交易范围。checkout_p5_gateway_store.mjs 的 expedite 按锁单、原版本及原补查时间只更新 next 和 rev；独立查单后才可认定到账。node --test storefront/v2/checkout_p5_cloudbase_pay.test.mjs storefront/v2/checkout_p5_restricted.test.mjs 使用本地生成的签名及内存集合。禁止从通知绑定集合、信任转发明文、保存原始身份或报文、据通知核销；不重跑旧发布脚本。新建集合、对外回调路径、部署及资金操作另获明确授权。
+- P5 受限部署｜storefront/v2/checkout_p5_restricted_live.mjs 的 prepare / update / check / timer / schedule / verify 为本次一次性发布流程，不可盲目重跑。依赖 CloudBase CLI 3.10.1、shelf_private 和原集成。outputs/checkout_p5_restricted/ 只存模板代码备份、受限包、补查包和非敏感校验记录。只更新原 HTTP 函数代码、新增 checkoutP5WechatRecovery 客户端拒绝规则、事件函数及 2026-12-21 北京时间 20:20 单次定时器。checkout_p5_restricted.mjs 限制 SDK 和原模板路由，接收付款和退款通知；无可信来源或未绑定订单时绝不应答成功。无单补查只检查交易关闭状态，不接触商户 API、数据库或客户端。禁止自动重发、回退、续期、改凭证或开启真实交易。node --test storefront/v2/checkout_p5_restricted.test.mjs。
+- P5 真实微信支付接入（顾客端和锁单尚未启用）｜storefront/v2/checkout_p5_cashier.cjs 的 wechatCashier 仅显式点击后通过订单入口调起收银台。checkout_p5_cloudbase_pay.mjs 的 wechatOrderHandler 处理顾客事件，服务端以固定 _action 调用集成；host.enqueue 仅提前补查时间，wechatRecoveryHandler 仅供独立禁止客户端调用的定时函数查单，退款须后台单独授权。依赖 wx-server-sdk、@cloudbase/js-sdk 3.11.4、connector/binding/gateway、管理员集合；按身份摘要和版本条件仅操作预置的一笔一分钱订单，不写券、商品、财务。
+- P5 支付集成侧｜storefront/v2/checkout_p5_pay_common.mjs 的 attachPaymentHttp 供专用 wechatpay-node-v3@2.2.1 实例限制下单、查单、退款、查退款并保留原始签名应答，双方用 checkout_p5_wechat.mjs 验签。paymentCallback 收到通知须先验证来源，等待订单端持久化催查后才确认；不凭通知改为已收款。node --test storefront/v2/checkout_p5_cloudbase_pay.test.mjs 仅本地替身。线上已接入无单拒绝模式，未接订单持久化；未核验私有调用权限与回调来源前禁止放行，不记录报文或密钥，不允许客户端直调。再次部署、配置、实付与退款另行授权。
+
+- P5 第二十段 06 批｜node storefront/v2/checkout_p5_recovery_live.mjs connector06:preflight / connector06:deploy（仅本批一次，不可盲目重跑）/ connector06:schedule / connector06:verify / connector06:preview / connector06:audit。依赖 CloudBase CLI、wx-server-sdk、shelf_caller、connector、binding、gateway、gateway_store、reconcile 和 recovery_phone。checkout_p5_connector_trial.cjs 仅供 checkoutP5ConnectorOrder06 登记店主启动或读取，checkoutP5ConnectorMock06 一次性交接核对、checkoutP5ConnectorTick06 固定日期后台补查；后二者禁止客户端直调。仅读写 checkout_p5_connector06 两条隔离记录，使用本批身份摘要，不持久化微信原始身份；模拟付款与全退各一分，丢弃首次回执。北京时间 2026-12-21 18:21:18 至 20:21:18；禁止续期、实付、操作旧批、生产或提交预览材料。node --test storefront/v2/checkout_p5_connector_trial.test.mjs。
+
+- P5 第十九段｜node --test storefront/v2/checkout_p5_connector.test.mjs。checkout_p5_connector.mjs 的 connectCheckout 将 binding、gateway、gateway_store 接到同一笔本地模拟一分钱订单。顾客入口 customer 只允许本次微信身份发起、查单；host.refund 仅后台批准或查原退款，host.callback 仅核验后催查，host.recover 仅宿主补查。仅按批次、商户、付款人、单号及版本读写模拟集合，测试使用替身收银台与传输。新付款及退款默认关闭，禁止读取凭据、接网、部署、把后台方法映射到顾客请求或用通知代替查单。
+
+- P5 第十八段：node --test storefront/v2/checkout_p5_binding.test.mjs。checkout_p5_binding.mjs 用 shelf_caller、reconcile 和宿主版本仓核对单一登记身份、商户、锁单、通道绑定，先占用版本后发起一分钱请求。回调仅通过宿主来源核验后提前原单查询。仅注入本地替身，未对接真实通道、未部署，禁止读取真实凭据或将明文通知直接入账。
+
+- P5 第十七段 05 批：node storefront/v2/checkout_p5_recovery_live.mjs preflight / deploy（不可盲目重跑）/ schedule / verify / preview / audit，依赖本机 CloudBase CLI、wx-server-sdk、shelf_caller、gateway 与 gateway_store。仅 checkout_p5_recovery05 管理员集合两条模拟记录，checkoutP5RecoveryOrder05 只接受登记店主启动/读状态，checkoutP5RecoveryTick05 限本批定时补查，模拟一分钱付款与退款均丢弃首次应答。checkout_p5_recovery_phone.mjs 生成独立页面，预览码仅按单次授权临时交付。限两小时，禁止延期、操作真实商户、旧批及生产。node --test storefront/v2/checkout_p5_recovery.test.mjs。
+
+- P5 第十六段｜node --test storefront/v2/checkout_p5_gateway_store.test.mjs。checkout_p5_gateway_store.mjs 接收宿主集合，仅条件读写既有模拟一分钱锁单及状态，不新增记录；checkout_p5_gateway.mjs 改为异步版本仓，宿主调用 recover() 对到期记录先占用版本再补查，最多 12 次。仅本地模拟集合和传输，未部署定时器，不读凭据、不操作真实资金，不从客户事件触发后台补查。
+
+- P5 第十五段｜仅本地 CloudBase 支付接口适配：node --test storefront/v2/checkout_p5_gateway.test.mjs。checkout_p5_gateway.mjs 依赖 checkout_p5_reconcile.mjs、宿主注入的模拟传输及版本仓；checkout_p5_cashier.cjs 仅以模拟微信对象调起收银台。仅虚构一分钱锁单、内存支付和全额退款记录；先保存尝试，独立查询后确认。禁止直接连接商户、持久化支付参数、客户端退款、部署或接入真实凭据。
+
+- P5 第十四段 04 批已独立部署（北京时间 16:29:38 至 18:29:38，真机自动补查及审计通过）：checkout_p5_identity_live.mjs 使用上批同类依赖及命令，目标仅 checkoutP5IdentityOrder04、checkoutP5IdentityPay04 和管理员集合 checkout_p5_identity04。deploy 须另行授权、不可盲目重跑。checkout_p5_identity.cjs 对已保存模拟交易记录扣留回执标志并只返回待重试，checkout_p5_identity_phone.mjs 自动查原单；audit 只读核实标志和唯一交易。单店主、两小时，限制同 storefront/AGENTS.md，不接真实商户，不动旧批。离线 node --test storefront/v2/checkout_p5_identity.test.mjs。
+
+- P5 第十三段｜独立 03 超时恢复（本批已部署，16:18:38 至 18:18:38 北京时间，真机自动确认及只读审计通过，超时重试仅本地覆盖）。node storefront/v2/checkout_p5_identity_live.mjs preflight 只读检查；deploy 仅另行授权后一次执行、不可盲目重跑；verify 校验实际超时与隔离，preview 使用原生工具，audit 只读。依赖本机 shelf_private.settings、CloudBase CLI、wx-server-sdk。仅 checkoutP5IdentityOrder03、checkoutP5IdentityPay03 及 checkout_p5_identity03；outputs/checkout_p5_identity03/ 按 storefront/AGENTS.md 隔离。checkout_p5_identity.cjs 保护在途请求，checkout_p5_identity_phone.mjs 最多四次延迟查单，不自动重付。单店主、两小时、模拟，禁止真实交易、跨批、续期、输出二维码或提交产物。旧批脚本登记仅供追溯。
+
+- P5 第十二段第 02 批验收结论见 design/store_checkout_plan.md 1.31：店主单微信跨函数模拟到账、手动补查及重复回读一致，原 audit 只读核对通过。自动补查仅本地验证；不代表真实支付、商户回调或生产发布已通过。
+
+- 第 02 批超时恢复：手动 node storefront/v2/checkout_p5_identity_live.mjs audit 仅核查本批，区分模拟端已保存与订单端已确认，不代店主查单入账。checkout_p5_identity_phone.mjs 在 -1 后延时 1.5 秒只补查一次 status，失败仍允许手动查原单；不重发付款。原窗口手动 preview 使用独立 phone_status/，原 phone/ 不覆盖。依赖和隔离限制沿用本批，不调整云端配置或权限。离线回归见 checkout_p5_identity.test.mjs。
+
+- 第 02 批原窗口输入修订（专项、不可盲目重跑）：node storefront/v2/checkout_p5_identity_live.mjs repair-input，仅在初版核验回执、初始包、未建单及权限核对后，以本机 tar 与 CloudBase CLI 更新下列 02 两个函数代码。原目录旁保存 pay_input/、order_input/，verify 回执 verified_input.json；audit 只读。仅提取必要业务字段，身份仍由本次微信上下文和登记摘要共同核对，诊断仅固定分类。禁止调整权限、续时、触碰旧批或真实支付。
+
+- P5 第十二段第 02 批｜单微信独立模拟验收。下方第 01 批登记仅供历史追溯，已过期不重跑。本批独立入口 node storefront/v2/checkout_p5_identity_live.mjs preflight / deploy（仅一次，不可盲目重跑）/ verify / preview / audit。依赖本机 shelf_private.settings、CloudBase CLI、wx-server-sdk、shelf_caller、P5 订单及查单模块。checkout_p5_identity.cjs 限登记店主，以批次摘要交接身份，仅在新管理员集合 checkout_p5_identity02 保存固定模拟商品订单、付款和确认记录；checkoutP5IdentityOrder02 调用新模拟端 checkoutP5IdentityPay02，只有后者新加 invoke:false，比对旧规则不变。checkout_p5_identity_phone.mjs 使用独立项目 P5OwnerReceipt02，微信开发者工具原生预览。outputs/checkout_p5_identity02/ 本机隔离、不提交。两小时截止，无自动续期或删除，不读写旧验收数据，不记录或输出二维码、身份或凭据，不连接商户、发布客户版本或真实收退款。离线 node --test storefront/v2/checkout_p5_identity.test.mjs。
+
+- P5 第十二段｜单店主微信跨函数模拟（一次性，不可盲目重跑）：手动 node storefront/v2/checkout_p5_identity_live.mjs preflight / deploy / verify / preview / audit。依赖 shelf_private.settings、CloudBase CLI、wx-server-sdk、微信开发者工具原生预览。只新建管理员集合 checkout_p5_identity01、订单事件函数 checkoutP5IdentityOrder 和模拟事件函数 checkoutP5IdentityPay，后者新增 invoke:false，确认其他规则不变。checkout_p5_identity.cjs 用 shelf_caller、订单/优惠及查单模块；本次上下文与登记身份匹配后，仅对固定模拟商品、批次身份摘要、版本、短时请求校验摘要、模拟交易与确认记录进行读写，重入回读原单。checkout_p5_identity_phone.mjs 仅打开本机隔离工程，由店主点「预览」；audit 只读本批并汇总，不输出身份。outputs/checkout_p5_identity01/ 留本机验收包及回执。两小时后停止，不延期、不自动删除、不保存二维码、不提交产物、不触碰线上、旧批、真实商户、资金或业务库。本地测试：node --test storefront/v2/checkout_p5_identity.test.mjs。
+
+- P5 第十一段｜模拟付款人交接与到账确认：本地手动 node --test storefront/v2/checkout_p5_merchant.test.mjs storefront/v2/checkout_p5_provider.test.mjs。checkout_p5_payment.mjs 的 dispatch 经 shelf_caller 校验本次成员、应用及环境；checkout_p5_merchant.mjs 仅在本机私有调用中比对调用人摘要与回读的订单、版本、支付会话和占用，凭锁定的付款人和金额向 checkout_p5_provider.mjs 模拟端发送请求。checkout_p5_wechat.mjs 验签、checkout_p5_reconcile.mjs 核对；checkout_p5_orders.mjs 与订单、券状态及交易去重一同写入内存到账记录，check / status 仅向本人展示脱敏凭据，记录冲突转复核。仅依赖 Node、模拟时钟、临时测试密钥、虚构数据；禁止将摘要当作网络授权、信任前端成功或明文回调、读商户凭据、部署、写经营库或真实收退款。
+
+- P5 第九段修订｜checkout_p5_bridge_live.mjs repair-sdk 是本批一次性修复，禁止盲目重跑。手工触发；仅在原时限、原权限和初版部署包摘要匹配时，以 Windows tar、Node zlib 核对 outputs/checkout_p5_bridge01/pay_sdk/ 两文件，调用 UpdateFunctionCode 仅更新本批模拟 HTTP 函数。兼容 SDK 自动填写的同环境 envName，不作为身份凭证；只读检查两端执行分类与部署包，不记原始日志或下载地址。禁止覆盖本机原件、重设时限、触碰真实支付。
+
+- P5 第九段｜云函数间固定模拟报价：手动 node storefront/v2/checkout_p5_bridge_live.mjs deploy（一次性，不可盲目重跑）、verify；本地 node --test storefront/v2/checkout_p5_bridge.test.mjs。依赖 checkout_p5_bridge.cjs、shelf_private.settings、CloudBase CLI 和 Node 服务端 SDK。只读同环境函数清单、规则、路由及本批详情，部署时仅增加 checkoutP5BridgeOrder、checkoutP5BridgePay 及两条 invoke:false；原窗口两小时硬截止。仅用运行时身份、固定模拟请求及回执，outputs/checkout_p5_bridge01/ 为本地隔离包及核验记录。不得延期、开放客户端或公网、改旧函数、接商户、写业务库、收付款、退款或提交产物。
+
+- P5 第八段｜本机订单与模拟支付服务联调：手动执行 `node --test storefront/v2/checkout_p5_provider.test.mjs`。checkout_p5_provider.mjs 依赖 Node worker_threads、crypto，私有消息端口接收合成商户的签名请求，独立内存保存模拟交易、退款及防重状态；仅测试宿主控制模拟时间与结果。checkout_p5_merchant.mjs、checkout_p5_payment.mjs、checkout_p5_wechat.mjs 检查支付及整单退款原始通知、核对订单与实付，写本地模拟版本状态和待查时间，独立查单后记录结果，矛盾转人工。结束时关闭模拟线程。禁止连接云端或真实商户、暴露测试控制、保存凭据、使用旧批次、部署、实付、修改真实账表或券；不能将模拟原始通知视为已验证的云端明文转发。
+
+- P5 第七段对照 03（一次性，不可盲目重跑）：原窗口内手动执行 `node storefront/v2/checkout_p5_http_live.mjs control-deploy`，核对非匿名默认规则、原拒绝规则与 function_post/ 双文件后，只新建 checkoutP5AccessControl，沿用原截止时间；control-preview 用 CloudBase CLI 核查两端、管理端固定响应，再由微信开发者工具生成 outputs/checkout_p5_http01/phone_control/ 和本机预览图。checkout_p5_http.cjs 的 compare 只在点按时各发一次测试 POST，显示分类、数字码和时间，不记录原始响应。依赖 shelf_private 本机配置、Node；同名测试覆盖对照、重复点击、超时与过期。禁止写权限、改原函数、开网关、触碰数据库、商户或支付，禁止自动延期、清理或提交预览产物。
+
+- P5 第七段真机复核 02：在首批两小时内手动执行 `node storefront/v2/checkout_p5_http_live.mjs preview-diagnostic`，复用本批 start.json、CloudBase CLI、微信开发者工具及 checkout_p5_http.cjs。仅回读规则、函数、路由并对照本批无业务 POST，不走部署路径。输出至同批 phone_diagnostic/ 与私有 preview_diagnostic 图，旧包不覆盖；同名测试覆盖普通 403、专属码、冲突与脱敏。真机仅点按请求，显示北京时间、有限状态码和响应类型，不展示原文、身份或请求标识。不得盲目重跑、续期、改权限、访问真实支付或提交预览产物。
+
+- P5 第七段（限一次，不可盲目重跑）：`storefront/v2/checkout_p5_http_live.mjs` 手动 deploy 新建 checkoutP5AccessTrial，独立管理端只追加该函数 invoke:false、前后核对全部旧规则；verify / preview 只读检查规则、触发器和网关并请求本批固定响应。依赖 Node、shelf_private 本机配置、CloudBase CLI 和微信开发者工具。checkout_p5_http.cjs 仅固定 POST 响应、两小时窗口和手机判读，手机只在手动点击时请求，不写库、不采集身份。outputs/checkout_p5_http01/ 本地隔离存放本批代码、启动时间、验收页及私有预览产物，fix-post 仅为本批 404 兼容修正，function_post/ 仅更新同一截止时间的新函数代码。不提交、不续期、不自动删除。离线：`node --test storefront/v2/checkout_p5_http.test.mjs`。不碰既有函数及规则、真实商户或经营数据，不开公网路由、不上传版本、不收退款。
+
+- P5 第六段：`node --test storefront/v2/checkout_p5_merchant.test.mjs` 仅本机演练商户请求签名、发送前版本检查、支付及整单退款补查。checkout_p5_merchant.mjs 依赖 Node crypto、P5 payment/wechat/reconcile、宿主提供的模拟传输与内存版本存储；只读虚构订单与宿主确认的退款申请，更新合成订单、占用、退款与下次查询时间，recover 由测试手动驱动。禁止将宿主接口暴露给顾客、保存凭据、连接真实网络或重跑云部署；未改线上配置、真实订单、券或账表。
+
+- P5 支付模拟第二批（仅一次，不可盲目重跑）：`storefront/v2/checkout_p5_live.mjs` 使用 payment-build / payment-deploy / payment-verify 与 CloudBase CLI，固定新建 outputs/checkout_p5_live02/、管理员专用 checkout_p5_trial02 和无触发器事件函数 checkoutP5PaymentTrial。checkout_p5_payment_trial.cjs 仅接固定模拟步骤，依赖 P5 payment、wechat、orders、reconcile、调用身份与券规则。预览时预留虚构订单号，每次从私有文档恢复，按版本和限时占用条件写入合成订单、券、查单进度及去重状态；不保存签名、密钥或预支付标识。两小时截止看宿主时钟，场景时钟仅模拟退避与超时。离线：`node --test storefront/v2/checkout_p5_payment_trial.test.mjs`。禁止访问商户、真实交易、其他集合、旧批、客户小程序、库存或账表；不自动延期或删除。
+
+- P5 第四段：`node --test storefront/v2/checkout_p5_payment.test.mjs` 启动本地协议演练，checkout_p5_payment.mjs 依赖 shelf_caller.cjs、checkout_p5_orders.mjs、checkout_p5_wechat.mjs、Node crypto 与模拟传输。仅合成身份、虚构商户及进程内临时测试密钥。dispatch 校验调用主体和订单，预支付按原单重试，原始通知验签解密或转发提示仅排入待查；recover 由测试主动触发，查单验签和核对后更新内存订单与券。禁止把内部方法暴露给顾客、保存密钥/会话、连接真实网关或复用上批云端部署；未修改线上权限、客户包、账表或交易。详见 design/store_checkout_plan.md。
+
+- P5 单批云端模拟（不可盲目重跑）：`storefront/v2/checkout_p5_live.mjs` 的 build / deploy / verify 依赖本机已有的 CloudBase CLI、shelf_private.mjs 环境核对、Node 20 和 wx-server-sdk。仅新建 outputs/checkout_p5_live01/ 白名单包及非敏感回执、管理员专用 checkout_p5_trial01 和事件函数 checkoutP5OrderTrial，写入前固定两小时截止，不自动清理或续期。checkout_p5_cloud.cjs 仅按固定步骤调用 P5 合成订单、模拟查单，单文档版本条件写入订单、券占用、交易号和进度，冲突重读；验收写入仅此测试批次，未接用户、库存、支付、账表或旧批数据。离线入口 `node --test storefront/v2/checkout_p5_cloud.test.mjs`；严禁携带商户配置、上传小程序、连接真实资金或把验收结果当作到账证明。
+
+- P5 订单安全演练：`node --test storefront/v2/checkout_p5_orders.test.mjs storefront/v2/checkout_p5_reconcile.test.mjs`。checkout_p5_orders.mjs 依赖 checkout_unit.js、checkout_coupons.mjs、checkout_p5_reconcile.mjs，仅在本机进程内用合成身份、限额、核准批次、逐张券和模拟商户查单结果核价、锁券、模拟核销与防重。客户端不得提供身份、价格、支付指令或查单结果。无真实收退款、持久化、部署及线上写入；不能作为真实到账或跨实例并发安全证明。后续权限和事务要求见 design/store_checkout_plan.md。
+
+- P5 支付接入前限制：店主授权后手动通过 CloudBase 云函数权限控制，仅为本次微信支付集成新建的 HTTP 函数设置 `invoke: false`，限制适用函数级规则的非管理员客户端调用。非 PG 环境共享规则须先读、仅按目标函数名增加例外、写前复核并回读比对，保留通配和其他函数权限。未改环境级鉴权、系统回调或凭证；配置回读不等于验证所有调用通道，禁止据此开启实付、退款或直接恢复客户端权限。
+
+- P5 离线起步：node --test storefront/v2/checkout_p5_reconcile.test.mjs 使用合成订单与模拟查询，验证 checkout_p5_reconcile.mjs 的支付、关单、退款判断。依赖后续经核验的商户服务端查询通道与可信订单快照；本轮仅返回处理建议，不访问商户、外网、存储、财务、券或生产系统。禁止前端或未经核验的通知直接驱动；未接入真实交易。前置条件和未决事项见 design/store_checkout_plan.md。
+
 - P4 店主帮选双微信模拟已获店主确认。checkout_p4_phone.mjs 组装两类验收包时由 checkout_p4_cart.wxml / wxss 将扫码与选购码说明置于各自按钮内，动态反馈、撤销、手动找货仍在下方。仅本地构建与回归，不变更已部署版本或支付状态。
 
 - P4 帮选双微信复验：storefront/v2/checkout_p4_live.mjs 依赖微信 CLI、CloudBase、名片校验和上批已登记身份；仅只读核对旧批，单次 build / deploy 在 outputs/checkout_p4_live02/ 组装候选包及本机预览，独立 checkoutP4PickTrial 仅限原两微信、两小时，checkout_p4_trial02 只写独立模拟商品选购码、订单与两种试用券状态。仅默认模板指纹匹配可用 template 补传，verify 只读验证入口与匿名拒绝。不得盲目重跑、续期、接真实支付、修改线上或旧批、提交预览与身份材料。

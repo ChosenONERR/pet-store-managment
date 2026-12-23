@@ -1,0 +1,37 @@
+<view class="order-page">
+  <view class="pair">
+    <view class="lead">{{shop?'门店订单':'我的订单'}}</view>
+    <view class="refresh" aria-role="button" bindtap="refresh">{{busy?'核对中…':'刷新记录'}}</view>
+  </view>
+  <button wx:if="{{canManage && !shop}}" bindtap="manage">店主订单管理 ›</button>
+  <view class="hint">到店自提 · 北京时间</view>
+  <view class="notice" wx:if="{{error}}">{{error}}</view>
+  <view class="paper" wx:elif="{{!busy && !orders.length}}">{{shop?'暂无门店订单':'暂无订单，结算后可在这里查看。'}}</view>
+  <view class="paper" wx:for="{{orders}}" wx:key="id">
+    <view bindtap="toggle" data-id="{{item.id}}" aria-role="button">
+      <view class="pair strong">
+        <text class="{{item.paid && !item.collected?'waiting':''}}">{{item.state}}</text>
+        <text>{{item.amountLabel}} {{item.bill.due}}</text>
+      </view>
+      <view class="hint">{{item.created}} · 尾号 {{item.tail}}</view>
+      <view class="pair"><view class="summary">{{item.summary}}</view>
+        <text class="expand">{{expanded===item.id?'收起 ↑':'详情 ↓'}}</text>
+      </view>
+    </view>
+    <block wx:if="{{expanded===item.id}}">
+      <template is="receipt" data="{{bill:item.bill}}"/>
+      <view class="hint number" user-select>订单号 {{item.id}}</view>
+      <view class="hint" wx:if="{{item.paymentHint}}">{{item.paymentHint}}</view>
+      <button wx:if="{{shop && canManage && item.canRecheck}}" disabled="{{busy}}" data-id="{{item.id}}" bindtap="recheck">核对微信付款</button>
+      <view class="hint" wx:if="{{item.confirmed}}">付款确认 {{item.confirmed}}</view>
+      <view class="hint" wx:if="{{item.collected}}">提货时间 {{item.collected}}</view>
+      <button wx:elif="{{shop && canPickup && item.paid}}" disabled="{{busy}}" data-id="{{item.id}}" bindtap="pickup">确认已交货</button>
+      <view class="hint" wx:if="{{shop && item.reportHint}}">{{item.reportHint}}</view>
+      <view class="notice" wx:if="{{item.refundHint}}">{{item.refundHint}}
+        <view wx:if="{{item.couponResult}}">{{item.couponResult}}</view>
+      </view>
+      <button class="refund" wx:if="{{shop && canRefund && item.paid}}" disabled="{{busy}}" data-id="{{item.id}}" bindtap="refund">整单退款 {{item.bill.due}}</button>
+    </block>
+  </view>
+  <button wx:if="{{more}}" bindtap="more" disabled="{{busy}}">查看更多订单</button>
+</view>
