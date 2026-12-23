@@ -13,8 +13,9 @@ export async function installCartCheckout(files,{env}={}){
 let initialized=false;
 module.exports=async(action,fields)=>{
   const campaign=["claimTicket","startTickets","pauseTickets"].includes(action);
-  if(!campaign&&!["preview","submit","resolve","myOrders","shopOrders","myTickets","confirmPickup","refundOrder","refundReturned","recheckPayment"].includes(action))throw Error("未知结算操作");
-  const data=campaign?{action,campaignId:fields.campaignId}:action==="preview"?{action,lines:fields.lines.map(({id,qty})=>({id,qty}))}:
+  const switchOrder=action==="pauseCheckout"||action==="resumeCheckout";
+  if(!switchOrder&&!campaign&&!["preview","submit","resolve","myOrders","shopOrders","myTickets","confirmPickup","refundOrder","refundReturned","recheckPayment"].includes(action))throw Error("未知结算操作");
+  const data=switchOrder?{action,version:fields.version}:campaign?{action,campaignId:fields.campaignId}:action==="preview"?{action,lines:fields.lines.map(({id,qty})=>({id,qty}))}:
     action==="myOrders"||action==="shopOrders"||action==="myTickets"?{action,offset:fields.offset}:
     ["confirmPickup","refundOrder","refundReturned","recheckPayment"].includes(action)?{action,orderId:fields.orderId}:{action,key:fields.key};
   if(!initialized){wx.cloud.init({env,traceUser:false});initialized=true;}
@@ -117,14 +118,27 @@ function list(){
   files.set("mini/desk.js",desk.replace('if(action==="banners")',`
     if(action==="access"||action==="overview"){
       const r=await require("./cart_service")("myTickets",{offset:0});
-      return {owner:r.canManage,control:r.control||null};
+      return {owner:r.canManage,control:r.control||null,checkout:r.checkout||null};
     }
     if(action==="banners")`));
   const work="mini/pages/workbench";
   files.set(work+".js",files.get(work+".js")
     .replace("!result?.demo || !Array.isArray(result.orders)","!result?.owner")
-    .replace("this.setData({ready:true});","this.setData({ready:true,control:result.control});")
-    .replace("  manage(){",`  async toggleTickets(){
+    .replace("this.setData({ready:true});","this.setData({ready:true,control:result.control,checkout:result.checkout});")
+    .replace("  manage(){",`  async toggleCheckout(){
+    const {ready,checkout,busy}=this.data;
+    if(!ready||busy||!checkout)return;
+    this.setData({busy:true});
+    try{
+      const yes=await new Promise(done=>wx.showModal({title:checkout.paused?"恢复接单？":"暂停新单？",
+        content:"已打开的微信收银台仍可能付款。查单、提货和退款不受影响。",
+        success:r=>done(r.confirm),fail:()=>done(false)}));
+      if(!yes||!this.visit)return;
+      await require("../cart_service")(checkout.paused?"resumeCheckout":"pauseCheckout",{version:checkout.version});
+    }catch{wx.showToast({title:"请刷新核对接单状态",icon:"none"});}
+    finally{this.setData({busy:false});if(this.visit)await this.onShow();}
+  },
+  async toggleTickets(){
     const {ready,control,busy}=this.data;
     if(!ready||busy||!control||control.ended)return;
     this.setData({busy:true});
@@ -139,7 +153,8 @@ function list(){
   },
   manage(){`));
   files.set(work+".wxml",files.get(work+".wxml").replace('<button bindtap="access">核对新微信</button>',
-    `<view class="ticket" wx:if="{{control}}">
+    `<button wx:if="{{checkout}}" disabled="{{busy}}" bindtap="toggleCheckout">{{checkout.paused?'已暂停 · 恢复接单':'暂停新单'}}</button>
+    <view class="ticket" wx:if="{{control}}">
       <view class="line">{{control.title}} · {{control.ended?'已结束':control.paused?'已暂停':'发放中'}}</view>
       <view class="muted">已领 {{control.issued}} / {{control.limit}} 张 · 每人限领一张</view>
       <button wx:if="{{!control.ended}}" disabled="{{busy}}" bindtap="toggleTickets">{{control.paused?'开启发券':'暂停发券'}}</button>

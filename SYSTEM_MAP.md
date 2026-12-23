@@ -1,5 +1,7 @@
 # 宠速星系统地图与脚本登记表
 
+- P6 轻量营业保障（仅本地）：storefront/v2/checkout_p5_cart_phone.mjs 生成工作台与订单页，cart_access / cart_order 处理店主 pauseCheckout、resumeCheckout，在既有私有事务集合按商户与应用读写带版本的 checkout 状态；cart.js 保留原单恢复，checkout_p5_center.js 在店主首屏每 15 秒只读 shopOrders，展开详情、加载历史或离开暂停，仅前台提示。已打开的微信收银台仍可支付。手动 node --test "storefront/v2/checkout*.test.mjs"。不发送飞书、不部署、不操作真实订单或库存。
+
 - 2026-12-23 店主反馈：商城实付一分 01 双微信真机验收通过。仅登记反馈，未另查商户流水；账单对账及自提上报条件仍待核验。禁止重开。
 
 - 商城实付一分 01 已部署（严禁重跑）：storefront/v2/checkout_p5_cent_live.mjs 手动单次部署已锁，cent_host.cjs 由原订单入口、私有支付服务与定时器调用，依赖 CloudBase、微信支付与原双微信。仅管理员集合 checkout_p5_cart_centmall01 及补查/列表索引，写本批订单、券、交接、单次支付和退款标记；限一笔一分及对应一次原路退款，不动历史记录和正式库存。北京时间 2026-12-23 12:13:08 停新支付，12:28:38 停受理，12:29:08 窗口结束。无自动发起支付或退款，过期未决另核查。

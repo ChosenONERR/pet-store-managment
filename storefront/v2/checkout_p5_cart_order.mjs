@@ -97,6 +97,19 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
     const store=records(tx,collection,hash([appid,mchid,env,owner]));
     // A WeChat transaction may only be used once, across all buyers.
     const ledger=records(tx,collection,hash([mchid,env]));
+    async function checkoutState(){
+      const s=await ledger.read("checkout",appid)??{paused:false,version:0};
+      check(typeof s.paused==="boolean"&&Number.isSafeInteger(s.version)&&s.version>=0);
+      return s;
+    }
+    if(event.action==="pauseCheckout"||event.action==="resumeCheckout"){
+      if(!manager(owner))return denied;
+      const s=await checkoutState();
+      if(event.version!==s.version)return denied;
+      const next={paused:event.action==="pauseCheckout",version:s.version+1};
+      await ledger.write("checkout",appid,next);
+      return {checkout:next};
+    }
     const time=now();
     check(positive(time));
     const grants=async()=>{
@@ -328,7 +341,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
       if(event.offset!==0)return denied;
       const tickets=(await grants()).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
       const offers=campaign?await campaignAction(tickets):{};
-      return {canManage:manager(owner),...offers,items:tickets.map(({terms,status},i)=>{
+      return {canManage:manager(owner),...(manager(owner)?{checkout:await checkoutState()}:{}),...offers,items:tickets.map(({terms,status},i)=>{
         const {type,min,value,cap,stack,start,end,useStart,useEnd}=terms;
         return {id:i+1,type,min,value,cap,stack,start,end,useStart,useEnd,status};
       })};
@@ -349,6 +362,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
           }
         }
       }
+      if((await checkoutState()).paused)return {paused:true};
       if(!accepting())return denied;
       if(trial&&(manager(owner)||await ledger.read("trial",appid)))return denied;
       const bill=await price(lines,await grants(),owner);
@@ -369,7 +383,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
       if(verified)return settle(order);
       if(action==="launch"){
         const current=await view(order);
-        if(current.order.status==="pending"&&!order.notifiedTransaction&&!order.closeAfter&&order.until>time)
+        if(current.order.status==="pending"&&!order.notifiedTransaction&&!order.closeAfter&&order.until>time&&!(await checkoutState()).paused)
           current.order.confirming=false;
         return current;
       }
@@ -398,7 +412,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
     check(valid(slot)&&await store.read("cart",slot)===key);
     // A resolve racing submit either sees the committed order, or invalidates
     // this exact quotation before the late submit can hold any tickets.
-    if(action==="resolve"||!accepting()||until-time<=65000){
+    if(action==="resolve"||!accepting()||until-time<=65000||(await checkoutState()).paused){
       await store.write("draft",key,{slot,abandoned:true});
       return {abandoned:true};
     }

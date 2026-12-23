@@ -70,6 +70,7 @@ module.exports=function cartCheckout({platform,call,cashier,wait,application=()=
         if(!basket)return;
         const quote=await call("preview",{lines:basket.lines});
         if(!visible())return;
+        if(quote?.paused)return toast("门店暂停新单，请到店咨询");
         const signature=signatureOf(quote?.bill);
         if(!quote?.key||!signature||(quote.pending!==true&&signature!==basket.signature)||
           displayed(page.data,app)?.signature!==basket.signature){

@@ -5,6 +5,7 @@
   </view>
   <button wx:if="{{canManage && !shop}}" bindtap="manage">店主订单管理 ›</button>
   <view class="hint">到店自提 · 北京时间</view>
+  <view class="hint" wx:if="{{shop && canManage}}">{{expanded || orders.length > 10 ? '查看详情或历史记录时暂停自动刷新' : '停留在此页，每 15 秒刷新收款'}}</view>
   <view class="notice" wx:if="{{error}}">{{error}}</view>
   <view class="paper" wx:elif="{{!busy && !orders.length}}">{{shop?'暂无门店订单':'暂无订单，结算后可在这里查看。'}}</view>
   <view class="paper" wx:for="{{orders}}" wx:key="id">

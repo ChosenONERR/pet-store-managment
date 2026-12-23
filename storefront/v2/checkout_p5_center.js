@@ -36,7 +36,18 @@ Page({
     this.setData({shop});
     wx.setNavigationBarTitle({title:shop?"店主订单管理":"我的订单"});
   },
-  onShow(){return this.refresh();},
+  onShow(){this.visible=true;return this.refresh();},
+  onHide(){this.visible=false;clearTimeout(this.watch);},
+  onUnload(){this.onHide();},
+  watchShop(){
+    clearTimeout(this.watch);
+    if(!this.visible||!this.data.shop||!this.data.canManage)return;
+    this.watch=setTimeout(()=>{
+      if(!this.visible)return;
+      if(this.data.busy||this.data.expanded||this.data.orders.length>10)return this.watchShop();
+      return this.refresh();
+    },15000);
+  },
   manage(){
     if(this.data.canManage)wx.navigateTo({url:"/pages/orders?mode=shop"});
   },
@@ -56,12 +67,19 @@ Page({
       if(shop&&!r.canManage)throw Error();
       const rows=new Map((append?orders:[]).map(o=>[o.id,o]));
       for(const o of r.orders)rows.set(o.id,row(o));
+      if(shop){
+        const fresh=r.orders.filter(o=>o.status==="paid"&&o.receipt&&!o.pickedUpAt&&!this.notified?.has(o.id));
+        if(this.visible&&!append&&this.notified&&fresh.length)
+          wx.showToast({icon:"none",title:fresh.length===1?"新收款 "+rows.get(fresh[0].id).bill.due:"新收款 "+fresh.length+" 笔"});
+        if(!this.notified)this.notified=new Set();
+        for(const o of fresh)this.notified.add(o.id);
+      }
       this.offset=offset+r.orders.length;
       this.setData({orders:[...rows.values()],more:r.more,canManage:r.canManage,canPickup:r.canPickup,canRefund:r.canRefund===true});
     }catch{
       this.setData({orders:[],more:false,canManage:false,canPickup:false,canRefund:false,
         error:shop?"无法读取门店订单，请用店主微信刷新。":"暂时无法读取订单，请刷新重试。"});
-    }finally{this.setData({busy:false});}
+    }finally{this.setData({busy:false});this.watchShop();}
   },
   async recheck(e){
     const {busy,shop,canManage,orders,expanded}=this.data;

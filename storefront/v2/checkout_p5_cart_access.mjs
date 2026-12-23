@@ -7,6 +7,7 @@ const digest=s=>createHash("sha256").update(s).digest("hex");
 const denied={denied:true};
 
 export function requestField(action){
+  if(action==="pauseCheckout"||action==="resumeCheckout")return "version";
   if(["claimTicket","startTickets","pauseTickets"].includes(action))return "campaignId";
   if(action==="myOrders"||action==="shopOrders"||action==="myTickets")return "offset";
   if(["confirmPickup","refundOrder","refundReturned","recheckPayment"].includes(action))return "orderId";
@@ -21,6 +22,7 @@ function parse(event,env){
   const field=requestField(action);
   if(!field||!Object.hasOwn(event,"action")||!Object.hasOwn(event,field)||
     Object.keys(event).some(k=>!["action",field,"userInfo","envName"].includes(k)))return null;
+  if(field==="version")return Number.isSafeInteger(event.version)&&event.version>=0?{action,version:event.version}:null;
   if(field==="offset")return Number.isSafeInteger(event.offset)&&event.offset>=0&&event.offset<=100000?
     {action,offset:event.offset}:null;
   if(field==="campaignId")return positive(event.campaignId)?{action,campaignId:event.campaignId}:null;

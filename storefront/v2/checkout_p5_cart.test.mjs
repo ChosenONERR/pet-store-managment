@@ -105,6 +105,7 @@ test("云版订单页：空车入口、代客选货、实付明细、店主二�
   assert.equal(page.data.orders[0].state,"已关闭");
   assert.match(page.data.orders[0].paymentHint,/解除 1 张券/);
   assert.equal(page.data.orders[0].canRecheck,false);
+  page.onUnload();
 });
 
 async function fixture(){

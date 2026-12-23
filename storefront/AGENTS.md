@@ -1,5 +1,7 @@
 # 顾客找货页
 
+- P6 轻量营业保障仅本地：沿用 v2/checkout_p5_cart_*、checkout_p5_center 页面和 cart_order 测试。停收状态使用现有事务记录，前台提醒只读订单，不发外部消息、不改已部署包；停新单不代替关单。
+
 - 商城一分联调 01：本批授权覆盖下项本地限制。v2/checkout_p5_cent_host.cjs、checkout_p5_cent_live.mjs 只用原双微信和独立 checkout_p5_cart_centmall01 管理员集合，原订单、定时和私有函数仅更新代码，限两小时一单一分和原单一次退款。outputs/checkout_p5_centmall01/ 下 order、timer、pay、phone 与状态凭据之外的版本记录独占写入，待确认清理。禁止重开、真实库存、改密钥和旧数据。
 
 - 商城一分联调候选：仅 v2/checkout_p5_cart_order.mjs 与同名测试，本机内存 checkout_p5_cart_centmall01，双角色、单券、单笔，不创建云集合、不部署、不接真实资金和正式库存。

@@ -679,6 +679,12 @@ test("商城整合：同一钱包贯穿估价、支付、提货、退货返券�
     page=>work=page,shopWx,load,()=>({}));
   work.setData=p=>Object.assign(work.data,p);
   await work.onShow();
+  assert.equal(work.data.checkout.paused,false);
+  await work.toggleCheckout();
+  assert.equal(work.data.checkout.paused,true);
+  assert.equal((await buyer(preview())).paused,true);
+  await work.toggleCheckout();
+  assert.equal(work.data.checkout.paused,false);
   assert.equal(work.data.control.paused,true);
   await work.toggleTickets();
   assert.equal(work.data.control.paused,false);
@@ -753,6 +759,47 @@ test("商城一分联调：双角色、一次建单、交货后退款返券不�
   const bills=[tradeBill(o,false,{应结订单金额:"0.01",订单金额:"0.01",手续费:"0.00"}),
     tradeBill(o,true,{退款金额:"0.01",申请退款金额:"0.01",手续费:"0.00"})];
   assert.deepEqual(reconcileCartBills({appid,mchid,orders:[o],bills}),{ok:true,paidFen:1,refundedFen:1});
+});
+
+test("暂停新单：旧报价失效，顾客不能恢复，原单仍可确认、提货和退款",async()=>{
+  const f=await afterSale();
+  const {shop,buyer,options,pay,pickup,docs}=f;
+  const stale=await buyer(preview(2,1));
+  assert.ok(stale.key);
+  const pause={action:"pauseCheckout",version:0};
+  assert.ok((await buyer(pause)).denied);
+  assert.equal((await shop(pause)).checkout.paused,true);
+  assert.ok((await buyer(submit(stale.key))).abandoned);
+  assert.equal(docs("order").length,1);
+  await pay();
+  await shop(pickup);
+  options.refund=true;
+  await shop({action:"refundReturned",orderId:f.ref});
+  assert.equal((await buyer({action:"myOrders",offset:0})).orders[0].status,"refunded");
+  assert.ok((await shop({action:"resumeCheckout",version:0})).denied);
+  assert.equal((await buyer(preview())).paused,true);
+  assert.equal((await shop({action:"resumeCheckout",version:1})).checkout.paused,false);
+  assert.ok((await buyer(preview())).key);
+});
+
+test("门店订单页只提醒新增已付订单，离开停止刷新",async()=>{
+  const {shop,pay}=await afterSale();
+  const src=await readFile(new URL("checkout_p5_center.js",import.meta.url),"utf8");
+  let page,timer;
+  const notices=[];
+  new Function("Page","wx","require","setTimeout","clearTimeout",src)(p=>page=p,
+    {showToast:msg=>notices.push(msg.title)},k=>k==="../cart_service"?
+      (action,fields)=>shop({action,...fields}):{receipt:()=>({items:[],discounts:[],due:"¥88.00"})},
+    fn=>{timer=fn;return 1;},()=>{timer=null;});
+  page.setData=d=>Object.assign(page.data,d);
+  page.data.shop=true;
+  await page.onShow();
+  await pay();
+  await timer();
+  await timer();
+  assert.deepEqual(notices,["新收款 ¥88.00"]);
+  page.onHide();
+  assert.equal(timer,null);
 });
 
 async function afterSale(){
