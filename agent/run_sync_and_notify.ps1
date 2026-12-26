@@ -1900,6 +1900,17 @@ try {
     if ($summaryOnlyNoSync -and $ForceResend) {
         $syncWarnings.Add('本次重发读取现有账表，未重新同步平台订单或库存。')
     }
+    if ($Mode -eq 'night' -and -not $DryRun) {
+        try {
+            . (Join-Path $projectRoot 'agent/replenishment_watch.ps1')
+            $observe = -not $SkipSync -and -not $SkipInventory -and $inventoryResult -and -not $inventoryResult.degraded -and
+                $Date.Date -eq [datetime]::Today.AddDays(-1)
+            $watchText = Invoke-ReplenishmentWatch $projectRoot $dateText -Observe:$observe -NewIds @($inventoryResult.new_sku_ids)
+            if ($watchText) { $syncWarnings.Add([string]$watchText) }
+        } catch {
+            $syncWarnings.Add('疑似漏记补货检查未完成，未推进库存基线。请核对库存快照、补货记录和待办事项，下一次新库存同步将重试。')
+        }
+    }
     $snapshot | Add-Member -NotePropertyName sync_warnings -NotePropertyValue @($syncWarnings)
     $snapshot | Add-Member -NotePropertyName sync_degraded -NotePropertyValue ([bool]$operationalDegraded)
     $message = Build-Message $snapshot $true

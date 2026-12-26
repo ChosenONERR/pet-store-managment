@@ -323,6 +323,7 @@ foreach ($kw in $kwAssignments.Keys) {
 
 $finalResult = [ordered]@{
     ok=$true;snapshot_date=$SnapshotDate.ToString('yyyy-MM-dd');new_kw_count=$newRows.Count;mapped_existing_count=$updates.Count
+    new_sku_ids=@($newRows | ForEach-Object {[string]$_[$skuSchema.ProductId.Index].value})
     new_kw_codes=@($newRows | ForEach-Object {[string]$_[0].value});mapped_kw_codes=@($updates | ForEach-Object {[string]$_.kw})
     stable_product_ids=$seenSkuIds.Count;auto_resolved_retired_kw_count=$autoResolvedKwConflicts.Count
     auto_resolved_retired_kw_codes=@($autoResolvedKwConflicts | ForEach-Object { $_.kw } | Select-Object -Unique)

@@ -627,6 +627,10 @@ function Invoke-PetstarBatchSkuMaintenance($StoredOperations, $Event, [int]$Star
         $stored = $operationList[$offset]
         $arguments = [ordered]@{}
         foreach ($property in @($stored.arguments.PSObject.Properties)) { $arguments[$property.Name] = $property.Value }
+        if (-not $Preview -and $stored.action -eq 'SetCostBookQuantity' -and $stored.result.product_id) {
+            $arguments.expected_product_id = $stored.result.product_id
+            $arguments.expected_quantity = $stored.result.old_quantity
+        }
         if ([string]$stored.action -in @('Replenishment','SetCostBookQuantity') -and -not $arguments['date']) {
             $arguments['date'] = (Resolve-MessageDate ([string]$Event.content) ([string]$Event.create_time)).ToString('yyyy-MM-dd')
         }
@@ -1045,7 +1049,7 @@ function Format-CodexExecutionReply($Operations) {
                 $afterCostText = if ($null -eq $details.after_average_cost -or [string]$details.after_average_cost -eq '') { '待核对' } else { "¥$([math]::Round([double]$details.after_average_cost,4))" }
                 $lines.Add("SKU成本主表当前移动平均成本：$afterCostText；未重算历史订单或经营简账。")
                 if ($details.cost_status_transition) { $lines.Add("成本核对状态已更新：缺少成本 → $($details.cost_status_transition)。") }
-                if ($details.sku_status -eq 'created_pending_profile') { $lines.Add('已建立待平台同步的SKU档案。') }
+                if ($details.shared_count -gt 1) { $lines.Add('三个规格共用小袋成本；采购数量和金额仅记一次。') }
                 if ($details.sku_status -eq 'attached_kw_by_csx') { $lines.Add("已按 CSX 匹配原档案并绑定当前 KW：$($details.goods_code)。") }
             }
             'SetCostBookQuantity' {
@@ -1631,9 +1635,10 @@ function Format-ConfirmationPreview([string]$ChangeId, $Operations, [string]$Fal
                 elseif ((Get-CodexActionValue $args 'no_expiry') -eq $true) { $lines.Add('店主已确认本批无效期，日期留空。') }
                 elseif ((Get-CodexActionValue $args 'expiry_pending') -eq $true) { $lines.Add('本批效期待补，日期暂留空；已有批次效期不变。') }
                 $afterCostText = if ($null -eq $details.after_average_cost -or [string]$details.after_average_cost -eq '') { '仍待核对' } else { "¥$([math]::Round([double]$details.after_average_cost,4))" }
+                $lines.Add("补货前 $($details.before_quantity) ＋ 入库 $($details.sales_unit_quantity) ＝ 补货后 $($details.after_quantity)；本批单位成本 ¥$([math]::Round([double]$details.unit_cost,4))")
                 $lines.Add("SKU当前移动平均成本：$afterCostText；不会重算历史订单、收入、利润或经营简账。")
+                if ($details.shared_count -gt 1) { $lines.Add('单袋、五袋起购、整盒起购共用小袋成本；数量、付款仅登记一次。') }
                 if ($details.cost_status_transition) { $lines.Add("确认后将更新成本核对状态：缺少成本 → $($details.cost_status_transition)。") }
-                if ($details.sku_status -eq 'will_create_pending_profile') { $lines.Add('SKU主表尚无该货号；确认后会先建立待平台同步档案。') }
                 if ($details.sku_status -eq 'will_attach_kw_by_csx') { $lines.Add("已通过 $($details.transition_code) 唯一找到 SKU主表第$($details.sku_master_row)行；确认后绑定当前KW为 $($details.goods_code)。") }
                 if ($details.sku_status -eq 'matched_unique_active_platform_sku') { $lines.Add("主表存在旧的同号档案；本次已按唯一在售商品ID定位到第$($details.sku_master_row)行，未删除或修改其他同号行。") }
                 $null = $impacts.Add('补货记录及SKU成本主表')
@@ -1944,6 +1949,7 @@ function Get-PendingRequestSummary($Pending) {
 }
 
 function Invoke-StoredConfirmationOperations($Pending, $ExecuteEvent, [int]$LockTimeoutSeconds = 2700) {
+    if ($Pending.needs_information) { throw '补充信息未核对完成，不能执行原预览。' }
     $executedOperations = [Collections.Generic.List[object]]::new()
     $storedOperations = @($Pending.operations)
     if (Test-InterventionPlanMissingInventoryStatus $storedOperations) { throw (Get-InterventionInventoryReviewReply $Pending) }
@@ -1997,6 +2003,35 @@ function Invoke-StoredConfirmationOperations($Pending, $ExecuteEvent, [int]$Lock
     }
 }
 
+function Resolve-OpeningAmendment($Pending,[string]$Text) {
+    $ops = @($Pending.operations)
+    if ($ops.Count -eq 0 -or $ops[-1].action -ne 'Replenishment' -or
+        ($ops.Count -ne 1 -and ($ops.Count -ne 2 -or $ops[0].action -ne 'SetCostBookQuantity'))) { return }
+    $buy = $ops[-1]
+    $clean = $Text -replace '\s',''
+    if ($clean -notmatch '补货前|入库前|(?:平均移动|移动平均)成本' -or $clean -match '待办|任务清单|[?？]') { return }
+    $code = [string]$buy.arguments.goods_code
+    if ($clean -match '^(kw\d+|csx\d+)[，,:：]?') {
+        if ($Matches[1] -notin @($code,$buy.result.goods_code)) { return }
+        $clean = $clean.Substring($Matches[0].Length)
+    }
+    $hint = "请回复「补货前实际剩余数量是 0 袋」（按实际数量填写），我会重新计算并请你确认。旧预览已暂停，不会写账。"
+    if ($clean -match '^(?:入库后|补货后)?[，,]?(?:平均移动|移动平均)成本(?:应该是|应为|应是|应当是|改为|改成|是|为)[¥￥]?(\d+(?:\.\d+)?)元?(?:/袋)?[。！!]*$') {
+        return @{hint=$hint;expected=[double]$Matches[1]}
+    }
+    if ($clean -notmatch '^(?:确认[：:,，]?)?(?:本次|这次|这批|本批)?(?:补货|入库)前(?:的)?(?:实际|原来)?(?:剩余|剩下|还剩|还有|库存|余量|成本账)?(?:的)?(?:库存|数量)?(?:应该是|应为|改为|改成|是|为|有)?[：:]?(零|\d{1,7})(?:袋|包|个|件|盒|罐|支|瓶)?[。！!]*$') {
+        if ($clean -match '^(?:确认|本次|这次|这批|本批)?(?:补货|入库)前') { return @{hint=$hint} }
+        return
+    }
+    $qty = if ($Matches[1] -eq '零') { 0 } else { [int]$Matches[1] }
+    if ($ops.Count -eq 2 -and $ops[0].arguments.goods_code -ne $code) { return }
+    $expected = $Pending.opening_expected_cost
+    $adjust = [pscustomobject]@{action='SetCostBookQuantity';arguments=[pscustomobject]@{
+        goods_code=$code;date=$buy.arguments.date;quantity=$qty;note="店主核对本批补货前实际剩余 $qty 个销售单位"
+    }}
+    return @{hint=$hint;actions=@($adjust,$buy);expected=$expected}
+}
+
 function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$MessageText) {
     $pending = Get-ActivePendingConfirmation $Event
     # 旧版本可能把“仍需核对”的说明性回复误存成零操作待确认项。
@@ -2031,6 +2066,32 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
         return [pscustomobject]@{handled=$true;result=$true}
     }
 
+    if ($pending -and -not $isConfirmation) {
+        $addition = if ($combinedExpiryAnswer) { $combinedExpiryAnswer } else { $MessageText }
+        $change = Resolve-OpeningAmendment $pending $addition
+        if ($change) {
+            $pending.needs_information = $true
+            $pending.preview = "待核对 $($pending.change_id)｜$($pending.operations[-1].arguments.goods_code)：" + $change.hint
+            if ($null -ne $change.expected) { $pending | Add-Member -NotePropertyName opening_expected_cost -NotePropertyValue $change.expected -Force }
+            Write-PendingConfirmation $pending
+            if ($change.actions) {
+                $eventCopy = $Event | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+                $eventCopy.create_time = $pending.original_create_time
+                $eventCopy.content = [string]$pending.original_message
+                $structured = [pscustomobject]@{actions=$change.actions;needs_information=$false;reply=''}
+                $draft = New-ConfirmationDraftFromCodexResult $eventCopy "$($pending.original_message)；$addition" $structured $pending.change_id
+                $draft.created_at = $pending.created_at
+                $draft.expires_at = $pending.expires_at
+                $average = $draft.operations[-1].result.after_average_cost
+                if ($null -ne $change.expected -and ($null -eq $average -or [math]::Abs([double]$average - $change.expected) -gt 0.00005)) {
+                    $pending.preview = "计算结果与指定均价 ¥$($change.expected) 不符。请核对数量、采购金额和包装，或取消后重报；未写账。"
+                } else { $pending = $draft }
+                Write-PendingConfirmation $pending
+            }
+            $null = Send-Acknowledgement $AuthorizedOpenId $pending.preview ([string]$Event.message_id) 'amend'
+            return [pscustomobject]@{handled=$true;result=$true}
+        }
+    }
     $expiryQuestion = if ($pending) { Get-ReplenishmentExpiryQuestion @($pending.operations) } else { $null }
     $asksNext = $MessageText -match '^\s*(?:我想|先)?(?:确认|看|看看|显示|处理)下(?:一|个)(?:项|笔|批|个批次|批次|个)?[。！？?!\s]*$'
     $refersToIntervention = $MessageText -match '^\s*(?:我)?\s*(?:刚才|刚刚)?\s*说的(?:是)?(?:那个|那笔|这个|这笔)?(?:干预订单|干预单|补单)(?:登记)?[。！？?!\s]*$'
@@ -2116,7 +2177,10 @@ function Invoke-ConfirmationFlow($Event, [string]$AuthorizedOpenId, [string]$Mes
             ($answer.expiry_date -and $answer.expiry_date -eq (Get-CodexActionValue $facts 'expiry_date'))) {
             $isConfirmation = $true
         } else {
-            $null = Send-Acknowledgement $AuthorizedOpenId "当前是 $($context.goods_code) 的原预览 $($pending.change_id)。补充内容未能与这笔预览匹配，本次没有写账。请核对下面这笔后再确认。`n$($pending.preview)" ([string]$Event.message_id) 'clarify'
+            $pending.needs_information = $true
+            $pending.preview = "当前 $($context.goods_code) 的补充说明未匹配，原预览已暂停。请明确要改的内容或取消后重报，未写账。"
+            Write-PendingConfirmation $pending
+            $null = Send-Acknowledgement $AuthorizedOpenId $pending.preview ([string]$Event.message_id) 'clarify'
             return [pscustomobject]@{handled=$true;result=$true}
         }
     }

@@ -378,6 +378,7 @@ $finalResult = [pscustomobject]@{
     export_recovered = if ($exportInfo) { [bool]$exportInfo.recovered } else { $false }
     export_error = $exportError
     new_kw_count = if ($skuDiscovery) { [int]$skuDiscovery.new_kw_count } else { 0 }
+    new_sku_ids = if ($skuDiscovery) { @($skuDiscovery.new_sku_ids) } else { @() }
     mapped_existing_count = if ($skuDiscovery) { [int]$skuDiscovery.mapped_existing_count } else { 0 }
     new_kw_codes = if ($skuDiscovery) { @($skuDiscovery.new_kw_codes) } else { @() }
     formula_verification = 'success'

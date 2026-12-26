@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+. (Join-Path $root 'agent/shared_purchase_units.ps1')
 $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'agent/record_finance_event.ps1'),[ref]$null,[ref]$parseErrors)
 if (@($parseErrors).Count) { throw 'Finance source failed to parse' }
@@ -23,7 +24,7 @@ function New-MockRow([string]$Code,[string]$Id,$Cost,[double]$Quantity) {
 function Reset-Mocks {
     $script:skuMock = [Collections.ArrayList]::new()
     $null=$script:skuMock.Add((New-MockRow 'kw4171' 'old-can' 7 1))
-    $null=$script:skuMock.Add((New-MockRow 'kw4171' 'new-box' $null 3))
+    $null=$script:skuMock.Add((New-MockRow 'kw4171' '51199990001' $null 3))
     $script:replenishmentMock=[Collections.ArrayList]::new()
     $script:writeCalls=0; $script:readCalls=0; $script:formulaChecks=0; $script:lastAtomicOperations=@()
 }
@@ -69,28 +70,28 @@ Assert-Rejected @((New-Op 'Replenishment' 'kw4171' 3)) 'kw4171'
 Reset-Mocks
 Assert-Rejected @((New-Op 'Replenishment' 'sku_ref:3:wrong-product' 3)) '3'
 Reset-Mocks
-Assert-Rejected @((New-Op 'Replenishment' 'sku_ref:99:new-box' 3)) '99'
+Assert-Rejected @((New-Op 'Replenishment' 'sku_ref:99:51199990001' 3)) '99'
 Reset-Mocks
-$op=New-Op 'Replenishment' 'sku_ref:3:new-box' 3
+$op=New-Op 'Replenishment' 'sku_ref:3:51199990001' 3
 $op.arguments|Add-Member NoteProperty transition_code 'csx123'
 Assert-Rejected @($op) '.+'
 Reset-Mocks
 $old=ConvertTo-Json -InputObject $script:skuMock[0] -Depth 6 -Compress
-$ops=@((New-Op 'SetCostBookQuantity' 'sku_ref:3:new-box' 0),(New-Op 'Replenishment' 'sku_ref:3:new-box' 3))
+$ops=@((New-Op 'SetCostBookQuantity' 'sku_ref:3:51199990001' 0),(New-Op 'Replenishment' 'sku_ref:3:51199990001' 3))
 $DryRun=$true;$preview=Invoke-BatchSkuMaintenance $ops
 if($script:writeCalls -ne 0 -or $preview.operations[1].after_quantity -ne 3 -or [math]::Abs($preview.operations[1].after_average_cost-21.35/3) -gt 0.000001){throw 'Preview quantity or cost incorrect'}
 $DryRun=$false;$result=Invoke-BatchSkuMaintenance $ops
 if($script:writeCalls -ne 1 -or $script:formulaChecks -ne 1){throw 'Expected one atomic write and formula check'}
 if((ConvertTo-Json -InputObject $script:skuMock[0] -Depth 6 -Compress) -ne $old){throw 'Old can profile changed'}
 if((Get-CellValue $script:skuMock[1] 7) -ne '3' -or $result.operations[1].goods_code -ne 'kw4171'){throw 'Wrong SKU quantity or display code'}
-if($script:replenishmentMock.Count -ne 1 -or (Get-CellValue $script:replenishmentMock[0] 14) -ne 'new-box'){throw 'Wrong product in replenishment record'}
+if($script:replenishmentMock.Count -ne 1 -or (Get-CellValue $script:replenishmentMock[0] 14) -ne '51199990001'){throw 'Wrong product in replenishment record'}
 Reset-Mocks
-$unknown=Invoke-BatchSkuMaintenance @((New-Op 'Replenishment' 'sku_ref:3:new-box' 3))
+$unknown=Invoke-BatchSkuMaintenance @((New-Op 'Replenishment' 'sku_ref:3:51199990001' 3))
 if($null -ne $unknown.operations[0].after_average_cost -or $unknown.operations[0].after_quantity -ne 6){throw 'Unknown old cost was invented'}
 Reset-Mocks
 $priorExpiry = Convert-ToExcelSerial ([datetime]'2027-02-01')
 $script:skuMock[1][15] = New-ValueCell $priorExpiry
-$dated = New-Op 'Replenishment' 'sku_ref:3:new-box' 3
+$dated = New-Op 'Replenishment' 'sku_ref:3:51199990001' 3
 $dated.arguments | Add-Member NoteProperty expiry_date '2027-05-01'
 $DryRun = $true
 $expiryPreview = Invoke-BatchSkuMaintenance @($dated)
@@ -100,7 +101,7 @@ $null = Invoke-BatchSkuMaintenance @($dated)
 if ((Get-CellValue $script:replenishmentMock[0] 18) -ne (Convert-ToExcelSerial ([datetime]'2027-05-01')) -or (Get-CellValue $script:skuMock[1] 15) -ne $priorExpiry) { throw 'New lot expiry missing or old SKU expiry overwritten' }
 Reset-Mocks
 $script:skuMock[1][15] = New-ValueCell $priorExpiry
-$undated = New-Op 'Replenishment' 'sku_ref:3:new-box' 3
+$undated = New-Op 'Replenishment' 'sku_ref:3:51199990001' 3
 $undated.arguments | Add-Member NoteProperty no_expiry $true
 $null = Invoke-BatchSkuMaintenance @($undated)
 if ((Get-CellValue $script:replenishmentMock[0] 18) -or (Get-CellValue $script:skuMock[1] 15) -ne $priorExpiry) { throw 'Explicit no expiry was not left blank or cleared old SKU expiry' }
@@ -108,7 +109,7 @@ $explicitNoneNote = -join [char[]]@(0x672C,0x6279,0x65E0,0x5230,0x671F,0x65E5)
 if ((Get-CellValue $script:replenishmentMock[0] 13) -ne $explicitNoneNote) { throw 'Confirmed no date not persisted' }
 Reset-Mocks
 $script:skuMock[1][15] = New-ValueCell $priorExpiry
-$deferred = New-Op 'Replenishment' 'sku_ref:3:new-box' 3
+$deferred = New-Op 'Replenishment' 'sku_ref:3:51199990001' 3
 $deferred.arguments | Add-Member NoteProperty expiry_pending $true
 $null = Invoke-BatchSkuMaintenance @($deferred)
 $deferredNote = -join [char[]]@(0x672C,0x6279,0x6548,0x671F,0x5F85,0x8865)
@@ -134,7 +135,7 @@ function Reset-CostMocks($Before=0, $Ratio=1, $Basis=$verifiedPack, $Status=$mis
     $script:skuMock[1][13] = New-ValueCell $Basis
 }
 Reset-CostMocks
-$purchase = New-Op 'Replenishment' 'sku_ref:3:new-box' 6
+$purchase = New-Op 'Replenishment' 'sku_ref:3:51199990001' 6
 $purchase.arguments.purchase_amount = 38
 $DryRun = $true
 $preview = Invoke-BatchSkuMaintenance @($purchase)
@@ -191,4 +192,18 @@ if (-not $writeResult.remote_replay -or $writeResult.cost_status_transition -or
     $script:replenishmentMock.Count -ne 1 -or (Get-CellValue $script:skuMock[1] 10) -ne $missingCost) {
     throw 'Existing receipt was treated as new cost evidence'
 }
-[pscustomobject]@{ok=$true;cases=(20+$guardCases.Count);external_writes=0}|ConvertTo-Json -Compress
+Reset-Mocks
+Assert-Rejected @((New-Op 'Replenishment' 'kw987654' 1)) 'kw987654'
+$script:skuMock.Clear()
+foreach ($id in $script:bagIds) { $null=$script:skuMock.Add((New-MockRow 'kw2038' $id 0.71 39)) }
+$reset=New-Op 'SetCostBookQuantity' 'kw2038' 0
+$bags=New-Op 'Replenishment' 'kw2038' 144
+$reset.arguments.date=$bags.arguments.date='2026-12-20'
+$bags.arguments.purchase_amount=108
+$bags.arguments | Add-Member NoteProperty expiry_pending $true
+$result=Invoke-BatchSkuMaintenance @($reset,$bags)
+if($script:replenishmentMock.Count -ne 1 -or $result.operations[1].payment_amount -ne 108 -or
+   (Get-CellValue $script:replenishmentMock[0] 13) -notmatch 'cost_before_qty=0;sku_id=51194362168') { throw 'double counted or missing opening marker' }
+foreach ($row in $script:skuMock) { if ([double](Get-CellValue $row 6) -ne 0.75) {throw 'shared unit cost mismatch'} }
+if (($script:skuMock | ForEach-Object { [double](Get-CellValue $_ 7) } | Measure-Object -Sum).Sum -ne 144) { throw 'shared stock duplicated' }
+[pscustomobject]@{ok=$true;cases=(24+$guardCases.Count);external_writes=0}|ConvertTo-Json -Compress

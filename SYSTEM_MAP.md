@@ -1,5 +1,13 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-26 补货前实存、同品多规格与漏记提醒
+
+- 规范见 agent/AGENTS.md。agent/lark_event_bridge.ps1 的单笔补货修改分支可解析“确认：本次补货前实际剩余数量是0袋”等明确更正；仅主动作与该 SKU 相符时重新预览，指定均价先核实数量，旧预览暂停。agent/codex_chat_bridge.py 负责一般语义。长驻监听器需要重新加载后才接管新对话。禁止通过补充话术直接过账。
+- agent/record_finance_event.ps1 的单笔/批量入口对无主档货号拒写，禁止临时建档；确认期初调整与补货一起执行，写入绑定商品 ID 和批次 ID 的零期初标记。agent/shared_purchase_units.ps1 限定店主已确认的 KW2038 三个美团规格（2026-12-20 起），按小袋计，单笔采购、单笔付款，成本账数量只在原合并档保留，其他两档同步均价。agent/rebuild_cost_snapshots.ps1 从该确认批次起按共享数量回放销售及赠品，保留已有成交成本；未确认的重号不得合并。不动美团库存。
+- agent/run_sync_and_notify.ps1 夜间财务提交后调用 agent/replenishment_watch.ps1；agent/sync_sku_master_by_identity.ps1 经 work/sync_meituan_inventory.ps1 传递当批新增 ID。读取库存快照、补货记录、待办事项；只在真实昨日新鲜快照推进 agent/state/replenishment_watch.json（原子替换、留上一版）。首份新数据为基线，仅另查当批新建的有货 SKU，不追查历史；重发不写。库存净增扣已登记入库销售单位和可识别的干预恢复，KW2038 三档取最大库存作为观察指标而非总和。不推算同日销售抵消的补货；退回、盘点等需人工确认。批次按 ID 去重。按商品与观察日调用 todo_store.ps1 增加非财务待办，完整匹配区间的迟到补货可结项，日结通过 sync_warnings 提示未完成项；异常保留原基线。不得据此自动改账、改价或自动发起美团导出。
+- 专项 work/repair_kw1028_opening_count_20261226.ps1 仅修复补货221行与成本主表1443行，依赖原表身份校验、事务、公式校验。work/close_confirmed_drafts_20261226.ps1 仅在飞书交易回读及提交日志一致后，按锁备份并收尾 KW2038 和12月23日五件线下单两条草稿；均为一次性、默认预览，不可盲目重跑。KW4320 为店主指定单独登记的待办，补录后手工结项。
+- 离线验证：work/test_stock_gap_followup.ps1，work/test_replenishment_sku_reference.ps1，work/test_replenishment_opening_count.ps1，work/test_todo_store.ps1。只用模拟账表和内存事件，不发消息。
+
 ## 2026-12-15 商城商品常驻（优先于下方临时验收）
 
 - 后端基线 ac73bf6 已推送。店主另授权仅开启私有商品常驻和绑定店主的故障、恢复私信。备案期间不启用心愿收取、转交或线上访问。原有 02:30 商品导出与手动「同步商城」仍是来源，新增进程不启动导出，不动美团、日结、财务表或原站。

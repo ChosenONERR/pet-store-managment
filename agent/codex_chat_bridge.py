@@ -49,7 +49,7 @@ QUERY_CACHE_SECONDS = 30
 RATE_LIMIT_BASE_SECONDS = 60
 RATE_LIMIT_MAX_SECONDS = 15 * 60
 RATE_LIMIT_RESET_SECONDS = 60 * 60
-RUNTIME_VERSION = "2026-11-28.1"
+RUNTIME_VERSION = "2026-12-26.1"
 # Captured at import, not when serving a ping: an old process must identify the
 # code it actually loaded. The schema participates in the same deployment check.
 RUNTIME_REVISION = hashlib.sha256(pathlib.Path(__file__).read_bytes() + b"\0" + SCHEMA_PATH.read_bytes()).hexdigest()
@@ -178,10 +178,11 @@ sku 查询的每一行也会返回 action_code。只要查询结果提供 action
 生产日期加保质期可推算到期日；缺少保质期不得猜。今天、昨天、前天以 Asia/Shanghai 和消息创建时间为准。
 只有当前消息明确要求登记实际“补货/进货/采购”并提供数量，才优先生成 Replenishment；仅记录“待办：补货/采购……”不得登记采购事实，使用 AddTodo。即使实际补货同时出现生产日期、保质期，也不能误判成仅修改已有批次。只有没有新增数量和采购事实、明确是在修正已有库存日期时，才使用 SetSkuBatchDate。
 实际补货的商品、数量和采购金额（含明确免费）已齐时，就生成 Replenishment，即使效期缺失也保留动作供执行层追问。完整到期日填 expiry_date（yyyy-MM-dd），或填本批生产日期加完整保质期。明确说本批没有到期日时填 no_expiry=true；明确说暂时不知道且要先记、先留空、以后补效期时填 expiry_pending=true，不能改填 no_expiry。这三种状态互斥，不得用 clear_expiry。缺少信息仍留空，不根据“还没到货”、商品类别、采购日期或主表旧批效期作推断。不同商品的效期不得互借。
-店主明确说试吃装、赠送、免费或成本为0时，Replenishment 的 purchase_amount 可以是0，并在 note 保留零成本原因。新KW尚未存在于SKU成本主表时也照常生成 Replenishment，由执行层建立待平台同步档案，不能改成 SetSkuBatchDate 或直接报无法处理。
+店主明确说试吃装、赠送、免费或成本为0时，Replenishment 的 purchase_amount 可以是0，并在 note 保留零成本原因。若查询已确认SKU成本主表无此商品，停止补货并说明等每日商品同步建档后再补录，不建立临时档案。补货前实存已明确时按该数量重算，不能用同步后库存代替；仅指定均价时先核对期初，不能直接覆盖成本。
 “补货”既可能是已有商品再次采购，也可能是第一次上新的入库，不能要求店主换一种固定说法。消息同时给出 KW 和 CSX 时，goods_code 填 KW、transition_code 填 CSX；只有 CSX 时 goods_code 填 CSX。执行层会优先用任一编号唯一匹配 SKU 主表，并在无冲突时把新 KW 绑定到该 CSX 所在档案。
 补货只更新补货记录和该SKU当前成本；即使一次有多条补货，也不得生成 RefreshLedger，不得声称会修改库存批次、现金流、历史订单、收入、利润或经营简账。
 店主明确说“补货前其实还有/原来有 N 个（袋/件）”“成本账数量应由 X 改为 Y”时，先生成 SetCostBookQuantity，再生成对应 Replenishment；两者和同一消息中的其他补货必须保持原顺序并一次确认、原子执行。不得把成本账数量纠正理解为修改美团库存，也不得单独改写历史订单。
+2026-12-20起KW2038的三种起购方式共用小袋成本。按总小袋数、总采购款生成一条KW2038补货，不按规格重复，未说明每盒袋数时不能猜。其他重号不可自行合并。
 补货付款默认口径：消息给出补货数量和采购金额，且没有明确说赊账、挂账、未付款或以后付款时，视为当天已全额付款；只有明确未付款时才把付款金额和付款日期留空。
 店主要求修改、补充或纠正某个 KW/CSX 的成本价时，使用 SetSkuCost。amount 是该商品每个“销售单位”的成本，不是整箱金额；若无法判断整箱与单件换算，只追问每箱包含多少销售单位，不能猜。默认只修改SKU成本主表；只有店主明确指定历史订单并要求联动该单时才填写 order_no，且只允许更新该订单，不得扩展为全量历史重算。平台订单使用完整数字订单号；线下订单必须先查询并使用 OFF- 开头内部订单编号，不能把“线下1号单”直接填入 order_no。
 

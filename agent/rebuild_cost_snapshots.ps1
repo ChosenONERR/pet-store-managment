@@ -52,6 +52,7 @@ $token = ([uri]$meta.workbook_url).Segments[-1].Trim('/')
 $larkCli = Join-Path $PSScriptRoot 'lark_cli_noexit.ps1'
 . (Join-Path $PSScriptRoot 'finance_transaction.ps1')
 . (Join-Path $PSScriptRoot 'sku_master_schema.ps1')
+. (Join-Path $PSScriptRoot 'shared_purchase_units.ps1')
 . (Join-Path $PSScriptRoot 'intervention_record.ps1')
 . (Join-Path $PSScriptRoot 'refund_adjustments.ps1')
 $skuSchema = Get-SkuMasterSchema -SpreadsheetToken $token
@@ -334,6 +335,7 @@ for ($i=0; $i -lt $replenishmentRows.Count; $i++) {
     # Meituan.  In that case the opening inventory and the first replenishment row
     # describe the same physical stock.  Counting both doubles quantity/value.
     $isOpeningDuplicate = (
+        -not $confirmedEmptyBefore -and
         $date.Date -eq $states[$canonical].baseline_date -and
         [math]::Abs($units - [double]$states[$canonical].opening_qty) -lt 0.000001 -and
         $null -ne $states[$canonical].baseline_cost -and
@@ -399,8 +401,17 @@ foreach ($gift in $giftEvents) {
     }
 }
 $events = @($events | Sort-Object date,sort,row)
+$poolKeys = @($script:bagIds | ForEach-Object { "sku:$_" })
+$poolActive = $false
 foreach ($event in $events) {
-    $state = $states[$event.canonical]
+    if ($event.canonical -in $poolKeys -and $event.date -ge $script:bagStart) {
+        if (-not $poolActive -and $event.kind -eq 'purchase' -and $event.payload.confirmed_empty_before -and
+            $event.payload.note -match 'KW2038 三规格共用小袋成本') {
+            foreach ($key in $poolKeys) { if (-not $states.ContainsKey($key)) { throw 'KW2038 成本组成员缺失' } }
+            $poolActive = $true
+        }
+        $state = if ($poolActive) { $states[$poolKeys[0]] } else { $states[$event.canonical] }
+    } else { $state = $states[$event.canonical] }
     if ($event.kind -eq 'purchase') {
         $purchase = $event.payload
         # A confirmed count is effective at this batch, not at SKU initialization.
@@ -443,6 +454,12 @@ foreach ($event in $events) {
             $gift.resolved_from_master = $true
         }
         $state.qty = [math]::Max(0.0, [double]$state.qty - [double]$gift.quantity)
+    }
+}
+if ($poolActive) {
+    foreach ($key in $poolKeys[1..2]) {
+        $states[$key].avg = $states[$poolKeys[0]].avg
+        $states[$key].qty = 0.0
     }
 }
 
@@ -585,6 +602,9 @@ if ($Incremental) {
     }
     foreach ($gift in @($giftEvents | Where-Object { $eligibleOrderSet.Contains([string]$_.order_no) -and $_.canonical })) {
         $null = $affectedCanonical.Add([string]$gift.canonical)
+    }
+    if ($poolActive -and @($poolKeys | Where-Object { $affectedCanonical.Contains($_) }).Count) {
+        foreach ($key in $poolKeys) { $null = $affectedCanonical.Add($key) }
     }
     foreach ($canonical in $affectedCanonical) {
         if (-not $states.ContainsKey($canonical) -or -not $masterRowByCanonical.ContainsKey($canonical)) { continue }
