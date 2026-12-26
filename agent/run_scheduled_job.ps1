@@ -2,7 +2,8 @@
     [Parameter(Mandatory = $true)]
     [ValidateSet('Hourly','TrafficSuggestion','Reminder','Promotion','Night','Weekly','NightRecovery')]
     [string]$Job,
-    [string]$ProjectRoot
+    [string]$ProjectRoot,
+    [switch]$MiniRetail
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +28,7 @@ $dashboardMonthScript = Join-Path $PSScriptRoot 'update_dashboard_month_selector
 $statePath = Join-Path $ProjectRoot 'agent\state\last_healthy_night.json'
 
 function Invoke-Script([string]$Path, [string[]]$Arguments) {
+    if ($MiniRetail -and $Path -eq $syncScript) { $Arguments += '-MiniRetail' }
     $global:LASTEXITCODE = 0
     & $powershellExe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Path @Arguments
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

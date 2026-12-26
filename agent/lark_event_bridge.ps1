@@ -30,6 +30,7 @@ $script:codexFirstRouting = $true
 $larkCli = Join-Path $ProjectRoot 'agent\lark_cli_noexit.ps1'
 . (Join-Path $ProjectRoot 'agent\finance_transaction.ps1')
 . (Join-Path $ProjectRoot 'agent\runtime_paths.ps1')
+. (Join-Path $ProjectRoot 'agent\price_labels.ps1')
 . (Join-Path $ProjectRoot 'agent\refund_notice_followup.ps1')
 . (Join-Path $ProjectRoot 'agent\refund_adjustments.ps1')
 # The listener historically accepts optional message properties on older CLI
@@ -2587,6 +2588,7 @@ function Process-Event([string]$Line, [string]$AuthorizedOpenId, [switch]$Bypass
         $ledgerResult = Invoke-DailyLedgerSync (Resolve-MessageDate $messageText ([string]$event.create_time))
         $monthLines = @($ledgerResult.months | ForEach-Object { "$([int]([string]$_.month).Substring(5,2))月支出 $($_.expense_rows) 行" })
         $reply = "支出已同步。`n" + ($monthLines -join '｜')
+        if ($messageText -match '价签|价格标签|价格签' -and (Invoke-PriceLabelCommand $event $AuthorizedOpenId)) { return $true }
         Send-Acknowledgement $AuthorizedOpenId $reply ([string]$event.message_id)
         Write-BridgeLog "ledger sync processed message_hash=$((Get-MessageHash ([string]$event.message_id)).Substring(0,12))"
         return $true

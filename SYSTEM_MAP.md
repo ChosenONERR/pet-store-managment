@@ -1,5 +1,23 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-26 启用记录
+
+- 已重启 agent/lark_event_bridge.ps1 单实例。agent/price_labels.ps1 文件发送分离进度流与 JSON 回执，work/test_price_labels.ps1 覆盖进度干扰。按店主要求向本人私聊发送一次实际三张价签文件，按文件名回读；不重发。库存清单首日 agent/state/stock_todo_start.txt 为 2026-12-26（北京时间）；沿用提醒、日结，仅生成待办，未调整美团。
+- 微信交易日对账已获准部署，12/23—25 三天真实验收通过，12/26 正式启用，定时核对首日为 12/25。agent/run_scheduled_job.ps1 → agent/run_sync_and_notify.ps1 的 Get-TradeBillNotice → 独立小程序工作树 storefront/v2/checkout_retail_daily.mjs。无审批文件不执行；随 11—22 点正常小时同步和 23 点补录提醒在提交后只读核对。按日独占留存 agent/state/wechat_bill_yyyy-MM-dd.json 汇总回执，不清理；失败重试，异常汇入 23 点店主私聊，坏回执不覆盖。work/test_trade_bill_notice.ps1 为纯模拟，覆盖严格模式、无异常和提醒共存，无写表、发送、连接商户或资金操作。
+
+## 2026-12-26 开发顺序及按需补签
+
+1. 飞书按需生成、发送彩色价签 PDF；不自动监控变价，不接打印机。
+2. 每日「待办事项」增加线下与小程序待扣库存清单，店主集中处理，不回写美团。
+3. 微信交易账单自动对账：已启用，区分支付和跨日退款、分页及无交易日；旧 checkout_p5_retail_deploy.mjs bill 仅用于历史验收，不挂日常任务。只核对本店小程序交易与微信 ALL 账单，不自动改账，不推定银行到账。
+4. 复查微信发货管理权限，条件满足后接入自提上报；权限未确认不报送。
+5. 通通锁开放平台只读连通验证（现有 G2 网关、App 可远程开门，独立开发者授权未确认）。
+6. 门禁试营业：顾客门口扫码、近距离验证、首次联系店主授权、老客复用授权，骑手引导原有找货入口，飞书通知。自选身份不作为授权，保留停用开关。试营业及真实开锁须另行确认。
+
+价签入口：agent/lark_event_bridge.ps1 → agent/price_labels.ps1 → 独立小程序工作树 storefront/v2/checkout_reprint.mjs；店主本人新鲜私聊如「补打价签 KW1028 两张、KW1046 1张」。仅从最近核验过的正式货架批次与正式码回执生成。D:/PetstarData/价签打印/年-月-日/ 按消息时间、货号及消息摘要独占保存 PDF，供打印留存，不自动清理。仅原店主私聊收文件，附件失败提示本地路径。不得修改商品、码绑定、经营数据或待确认队列。离线检查 work/test_price_labels.ps1，无真实发送。
+
+待扣清单：agent/run_sync_and_notify.ps1 在正常含小程序同步的 23 点提醒、次日零点日结提交后调用 agent/stock_todos.ps1。独立启用条件是 agent/state/stock_todo_start.txt 中经店主确认的首个营业日（yyyy-MM-dd，默认无此文件不写）；不扫描更早的出库。读取线下订单、SKU成本主表和现有待办事项，按线下成交日、实际提货日汇总至货号，仅用 todo_store.ps1 新增未处理的销售单位，备注留来源摘要去重。晚到单增补，不重开已完成项；同码多规格、退货或数量更正需人工核实。绝不改美团、订单、资金或成本；不在重发/预览/全量重建中触发。离线验证 work/test_stock_todos.ps1。
+
 ## 2026-12-26 补货前实存、同品多规格与漏记提醒
 
 - 规范见 agent/AGENTS.md。agent/lark_event_bridge.ps1 的单笔补货修改分支可解析“确认：本次补货前实际剩余数量是0袋”等明确更正；仅主动作与该 SKU 相符时重新预览，指定均价先核实数量，旧预览暂停。agent/codex_chat_bridge.py 负责一般语义。长驻监听器需要重新加载后才接管新对话。禁止通过补充话术直接过账。
@@ -7,6 +25,22 @@
 - agent/run_sync_and_notify.ps1 夜间财务提交后调用 agent/replenishment_watch.ps1；agent/sync_sku_master_by_identity.ps1 经 work/sync_meituan_inventory.ps1 传递当批新增 ID。读取库存快照、补货记录、待办事项；只在真实昨日新鲜快照推进 agent/state/replenishment_watch.json（原子替换、留上一版）。首份新数据为基线，仅另查当批新建的有货 SKU，不追查历史；重发不写。库存净增扣已登记入库销售单位和可识别的干预恢复，KW2038 三档取最大库存作为观察指标而非总和。不推算同日销售抵消的补货；退回、盘点等需人工确认。批次按 ID 去重。按商品与观察日调用 todo_store.ps1 增加非财务待办，完整匹配区间的迟到补货可结项，日结通过 sync_warnings 提示未完成项；异常保留原基线。不得据此自动改账、改价或自动发起美团导出。
 - 专项 work/repair_kw1028_opening_count_20261226.ps1 仅修复补货221行与成本主表1443行，依赖原表身份校验、事务、公式校验。work/close_confirmed_drafts_20261226.ps1 仅在飞书交易回读及提交日志一致后，按锁备份并收尾 KW2038 和12月23日五件线下单两条草稿；均为一次性、默认预览，不可盲目重跑。KW4320 为店主指定单独登记的待办，补录后手工结项。
 - 离线验证：work/test_stock_gap_followup.ps1，work/test_replenishment_sku_reference.ps1，work/test_replenishment_opening_count.ps1，work/test_todo_store.ps1。只用模拟账表和内存事件，不发消息。
+
+## 星伴小程序零售入账二期（2026-12-25 启用）
+
+源表和月表回读：agent/mini_retail_ledger.ps1 以业务日核对日期、数值核对金额（兼容格式化的日期和两位小数，空白不作零），订单/商品等仍严格比对。agent/sync_daily_ledger.ps1 的小程序事务异常仅回传脚本行号及受限原因供父任务回滚，禁止泄露原始飞书响应。work/test_mini_retail_ledger.ps1 覆盖两表格式差异、错日、错分和空值。
+
+计划任务加载退款模块后为 StrictMode 2；agent/mini_retail_ledger.ps1 判断空行时允许飞书省略空格的 formula 属性，非 G 列已有公式仍不得占用。work/test_mini_retail_ledger.ps1 增加同模式的模板与公式保护回归（离线）。
+
+现行入口：agent/run_hidden_scheduled_job.vbs 对 Hourly、Reminder、Night、Weekly、NightRecovery 追加 -MiniRetail，经 run_scheduled_job.ps1 只传给同步脚本。沿用原排程、身份、单实例、事务、公式及更正检查，不新建表、不改资金状态、不处理验收单。手动执行仍须显式传参；下文候选阶段未启用说明由本条取代。停用仅撤回入口传参，保留历史及回执。
+
+- 2026-12-25：agent/run_scheduled_job.ps1 仅显式传入 -MiniRetail 才转交同名参数给 run_sync_and_notify.ps1，覆盖 Hourly、Reminder、Night、Weekly 和 NightRecovery 中的普通同步；不转交周审计、推广、月份选择或其他脚本。不改计划任务。只读试算通过，未写入、未启动；启用前核对同笔交易是否已有人工线下记录，防止双计。专项测试用内存替身校验转交，不运行实际任务。
+- 同货号多规格的例外只针对「当前KW冲突待核对」及其「（成本已确认）」状态。沿用 rebuild_cost_snapshots.ps1 的 SKU 身份匹配；另要求该 ID 唯一、同一行货号及非空规格与成交快照完全相符、每包装 1 个销售单位、基准成本与移动均价相同且为正。只取该行，不跨规格补成本、不回写成本表。其余冲突仍拦截。work/test_mini_retail_ledger.ps1 覆盖同码异规格、缺价、包装差异、重复 ID 和状态回退。
+- 首次冻结沿用 record_finance_event.ps1 线下销售成本门禁：待人工核对、包装换算待核对、缺少成本、缺少参考成本，即使有正数也不得入账；空状态、新 SKU 待核对、冲突、异常、争议、零成本与数值不符同样阻断。后续只依原冻结值。首次记录退款中即锁定提货时间（含未提货），只接受保持退款中或转已退款，任何补加、移除或更换时间均阻断。离线回归含单价 12.34 元×2 的争议与已核对对照、退款中两条允许路径和倒退拒绝。
+
+- 仅另行授权后向 agent/run_sync_and_notify.ps1 显式传 -MiniRetail，普通增量及无变化路径在原事务内调用 agent/sync_daily_ledger.ps1 和 agent/mini_retail_ledger.ps1。跳过同步、跳过订单、预演及全量重建不读取零售源。没有任务或配置切换。禁止盲目运行主入口做试验。
+- 依赖星伴工作树 C:/Users/55496/.codex/worktrees/xingban-shelf/pet-store-managment 为工作目录，Node 执行 storefront/v2/checkout_retail_feed.mjs --ledger 取完整 v1 脱敏快照；仅上游负责排除两类试单和核验支付、退款交易。按北京时间支付日和完整订单 ID 对应线下订单 A:J 唯一 OFF-yyyyMMdd-WX-id；首次按 SKU成本主表商品 ID 的 productKey 匹配移动平均成本，冻结快照，KW 仅供展示。已核实全退回冲原日；已提货保留成本，无自动退库。未到账，不计现金、不开新表、不改库存、不留顾客信息。
+- 仅变化源行登记事务前镜像，校验公式和回读，按受影响月份走原月收入/支出刷新、审计和跨日更正。缺证、冲突、超容量或回读不符阻断。离线合成预演与审计：work/test_mini_retail_ledger.ps1；不连接飞书或真实交易。
 
 ## 2026-12-15 商城商品常驻（优先于下方临时验收）
 

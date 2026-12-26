@@ -1,7 +1,8 @@
 ﻿param(
     [datetime]$ThroughDate = [datetime]::Today,
     [string]$MonthFilter,
-    [string]$ProjectRoot
+    [string]$ProjectRoot,
+    [switch]$MiniRetail
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,6 +39,7 @@ $script:financeTransaction = Join-FinanceTransaction $stateRoot
 $script:financeTransactionOwner = $false
 $script:financeTransactionClosed = $false
 if ($null -eq $script:financeTransaction) {
+    if ($MiniRetail) { throw '小程序入账必须由经营同步事务调用' }
     $script:financeTransaction = New-FinanceTransaction $stateRoot '刷新每日经营简账' $null -AcquireLock -WorkbookTokens @{source=$sourceToken;ledger=$ledgerToken} -LarkCli $larkCli
     $script:financeTransactionOwner = $true
 }
@@ -58,6 +60,13 @@ function Close-LedgerTransaction([bool]$Succeeded, [string]$Reason = '') {
 trap {
     $reason = [string]$_.Exception.Message
     Close-LedgerTransaction $false $reason
+    if ($MiniRetail) {
+        $line = $_.InvocationInfo.ScriptLineNumber
+        $file = [IO.Path]::GetFileName($_.InvocationInfo.ScriptName)
+        $safeReason = if ($reason -match '^小程序[\u4e00-\u9fa5A-Za-z0-9 ：]{1,80}$') { $reason } else { $_.Exception.GetType().Name }
+        Write-Output "小程序简账中止 $file 行$line ：$safeReason"
+        exit 1
+    }
     [Console]::Error.WriteLine($reason)
     exit 1
 }
@@ -130,6 +139,9 @@ function Invoke-LarkReadJson([scriptblock]$Command, [string]$Label, [int]$MaxAtt
 function Get-SheetRows([string]$Token, [string]$SheetName, [string]$Range) {
     $result = Invoke-LarkReadJson { & $larkCli sheets +cells-get --as user --spreadsheet-token $Token --sheet-name $SheetName --range $Range --include 'value,formula' --max-chars 5000000 --format json } "读取飞书失败：$SheetName"
     if ($result.data.has_more) { throw "飞书读取结果不完整：$SheetName" }
+    if ($MiniRetail -and ($result.ok -ne $true -or @($result.data.ranges).Count -ne 1 -or $null -eq $result.data.ranges[0].cells)) {
+        throw "小程序入账缺少完整读取结果：$SheetName"
+    }
     # Wrap rows in an object so PowerShell cannot flatten a one-row result into
     # its individual cells when the function writes to the success stream.
     return [pscustomobject]@{rows=[object[]]@($result.data.ranges[0].cells);row_indices=[int[]]@($result.data.ranges[0].row_indices)}
@@ -164,9 +176,9 @@ function Clear-SheetData([string]$SheetName, [string]$LastColumn) {
     if (-not $result.ok) { throw "清理旧简账数据失败：$SheetName" }
 }
 
-function Assert-FormulaRange([string]$SheetName, [string]$Range) {
+function Assert-FormulaRange([string]$SheetName, [string]$Range, [string]$Book = $ledgerToken) {
     foreach ($area in @($Range -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
-        $raw = & $larkCli sheets +formula-verify --as user --spreadsheet-token $ledgerToken --sheet-name $SheetName --range $area --format json --exit-on-error 2>&1 | Out-String
+        $raw = & $larkCli sheets +formula-verify --as user --spreadsheet-token $Book --sheet-name $SheetName --range $area --format json --exit-on-error 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "公式校验失败：$SheetName $area；$($raw.Trim())" }
         $result = $raw | ConvertFrom-Json
         if ($result.data.status -ne 'success') { throw "公式存在错误：$SheetName $area" }
@@ -262,6 +274,7 @@ function Ensure-MonthSheets([datetime]$Month) {
         $missing += @{name=$expenseName;columns=@('日期','项目','费用','订单编号','来源','备注');data=@();dtypes=@{'日期'='datetime64[ns]';'费用'='float64'};formats=@{'日期'='yyyy-mm-dd';'费用'='#,##0.00'}}
     }
     if ($missing.Count -gt 0) {
+        if ($MiniRetail) { throw '小程序入账要求已存在的月份收入及支出表' }
         $styleItems = @()
         foreach ($sheet in $missing) {
             if ($sheet.name.EndsWith('收入')) {
@@ -309,6 +322,24 @@ function Ensure-MonthSheets([datetime]$Month) {
     return [pscustomobject]@{month=$Month;income=$incomeName;expense=$expenseName}
 }
 
+if ($MiniRetail) {
+    . (Join-Path $PSScriptRoot 'mini_retail_ledger.ps1')
+    . (Join-Path $PSScriptRoot 'sku_master_schema.ps1')
+    $feed = Read-MiniRetailFeed
+    $source = Get-SheetRows $sourceToken '线下订单' 'A2:J1001'
+    $schema = Get-SkuMasterSchema $sourceToken
+    $costIndex = Get-MiniCostIndex (Get-SheetRows $sourceToken 'SKU成本主表' 'A2:Z3000').rows $schema
+    $plan = New-MiniRetailPlan $feed $source $costIndex
+    $miniResult = @{count=$plan.count;affected_dates=$plan.affected_dates;affected_months=$plan.affected_months}
+    foreach ($key in $plan.affected_months) { $null = $selectedMonthKeys.Add($key) }
+    # Empty MonthFilter is a delta-only check here, never a request for all months.
+    if (-not $selectedMonthKeys.Count) {
+        Close-LedgerTransaction $true
+        @{ok=$true;mini_retail=$miniResult} | ConvertTo-Json -Depth 5 -Compress
+        return
+    }
+    Invoke-MiniRetailPlan $plan -Apply
+}
 $orderRange = Get-SheetRows $sourceToken '订单汇总' 'A2:Q2001'
 $orderRows = $orderRange.rows
 $orderRowNumbers = @($orderRange.row_indices)
@@ -323,7 +354,12 @@ for ($orderIndex = 0; $orderIndex -lt $orderRows.Count; $orderIndex++) {
 $itemRows = (Get-SheetRows $sourceToken '订单商品' 'A2:N4001').rows
 $inventoryRows = (Get-SheetRows $sourceToken '库存快照' 'B2:G2000').rows
 $interventionRows = @((Get-SheetRows $sourceToken '干预订单' 'A2:M1001').rows | Where-Object { Test-ActiveInterventionOrderNo (Get-CellValue $_ 3) })
-$offlineRows = (Get-SheetRows $sourceToken '线下订单' 'A2:J1001').rows
+$offlineRange = Get-SheetRows $sourceToken '线下订单' 'A2:J1001'
+$offlineRows = $offlineRange.rows
+if ($MiniRetail) {
+    $verified = New-MiniRetailPlan $feed $offlineRange @{}
+    if ($verified.count) { throw '小程序源单回读不完整' }
+}
 $giftRows = (Get-SheetRows $sourceToken '赠品记录' 'A2:L2001').rows
 
 # ThroughDate is the date whose summary is requested, not a destructive cutoff for
@@ -525,9 +561,10 @@ foreach ($monthSheet in $monthSheets) {
         $orderNo = Get-CellValue $row 2
         if ($null -eq $date -or $date -lt $monthStart -or $date -gt $monthEnd -or $date -gt $dataThroughDate -or -not $orderNo) { continue }
         $dailyOrderNo = Get-CellValue $row 1
+        $offlinePlatform = if ($orderNo -match '^OFF-[0-9]{8}-WX-[a-f0-9]{32}$' -and $dailyOrderNo -like '小程序*') { '小程序' } else { '线下' }
         $naturalOrders += [pscustomobject]@{
-            source_row=$row; date=$date; order_no=$orderNo; is_offline=$true; platform='线下'; daily_order_no=$dailyOrderNo
-            platform_rank=(Get-PlatformSortRank '线下'); order_sequence=(Get-DailyOrderSequence $dailyOrderNo)
+            source_row=$row; date=$date; order_no=$orderNo; is_offline=$true; platform=$offlinePlatform; daily_order_no=$dailyOrderNo
+            platform_rank=(Get-PlatformSortRank $offlinePlatform); order_sequence=(Get-DailyOrderSequence $dailyOrderNo)
         }
     }
     $naturalOrders = @($naturalOrders | Sort-Object date, platform_rank, platform, order_sequence, order_no)
@@ -776,6 +813,7 @@ foreach ($monthSheet in $monthSheets) {
     if ($incomeMatrix.Count -gt 0) { $checkIncome = (Get-SheetRows $ledgerToken $monthSheet.income "A2:K$($incomeMatrix.Count+1)").rows }
     if ($expenseMatrix.Count -gt 0) { $checkExpense = (Get-SheetRows $ledgerToken $monthSheet.expense "A2:F$($expenseMatrix.Count+1)").rows }
     if (@($checkIncome).Count -ne $incomeMatrix.Count) { throw "$($monthSheet.income) 回读行数不一致" }
+    if ($MiniRetail) { Assert-MiniIncome $incomeMatrix $checkIncome }
     if (@($checkExpense).Count -ne $expenseMatrix.Count) { throw "$($monthSheet.expense) 回读行数不一致" }
     # One source of truth: expense rows, never a second intervention deduction.
     $expenseSummary = Update-PetstarMonthExpenses -Month $monthStart -SourceToken $sourceToken -LedgerToken $ledgerToken -Cli $larkCli -Transaction $script:financeTransaction -Entries $expenseEntries
@@ -874,5 +912,6 @@ $finalResult = [ordered]@{
     formula_verification = 'success'
     completed_at = [datetime]::Now.ToString('yyyy-MM-dd HH:mm:ss')
 }
+if ($MiniRetail) { $finalResult.mini_retail = $miniResult }
 Close-LedgerTransaction $true
-$finalResult | ConvertTo-Json -Depth 8
+$finalResult | ConvertTo-Json -Depth 8 -Compress:$MiniRetail

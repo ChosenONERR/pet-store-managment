@@ -12,6 +12,10 @@ powershellExe = shell.ExpandEnvironmentStrings("%SystemRoot%\System32\WindowsPow
 scriptPath = fso.BuildPath(agentRoot, "run_scheduled_job.ps1")
 command = Quote(powershellExe) & " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " & _
           Quote(scriptPath) & " -Job " & Quote(job) & " -ProjectRoot " & Quote(projectRoot)
+Select Case job
+    Case "Hourly", "Reminder", "Night", "Weekly", "NightRecovery"
+        command = command & " -MiniRetail"
+End Select
 
 ' Keep the window hidden, but wait for the PowerShell child so Task Scheduler
 ' records the real exit code and applies its execution limit to the real job.

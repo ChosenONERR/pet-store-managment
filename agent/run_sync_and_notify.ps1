@@ -8,7 +8,8 @@
     [switch]$DryRun,
     [switch]$ForceResend,
     [switch]$FullRebuild,
-    [string]$ProjectRoot
+    [string]$ProjectRoot,
+    [switch]$MiniRetail
 )
 
 $ErrorActionPreference = 'Stop'
@@ -780,9 +781,10 @@ function Invoke-JsonPowerShellScript([string]$Path, [hashtable]$Arguments) {
     return ($jsonLine | ConvertFrom-Json)
 }
 
-function Invoke-DailyLedgerSync([string[]]$MonthKeys = @()) {
+function Invoke-DailyLedgerSync([string[]]$MonthKeys = @(), [switch]$IncludeMiniRetail) {
     $global:LASTEXITCODE = 0
     $ledgerArguments = @{ ThroughDate=$Date; ProjectRoot=$projectRoot }
+    if ($IncludeMiniRetail) { $ledgerArguments.MiniRetail = $true }
     if (@($MonthKeys).Count -gt 0) { $ledgerArguments.MonthFilter = (@($MonthKeys | Sort-Object -Unique) -join ',') }
     $output = @(& $ledgerScript @ledgerArguments 2>&1 | ForEach-Object { [string]$_ })
     if ($LASTEXITCODE -ne 0) {
@@ -1445,6 +1447,31 @@ function Build-Card($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
     }
 }
 
+function Get-TradeBillNotice {
+    $shelf='C:/Users/55496/.codex/worktrees/xingban-shelf/pet-store-managment'
+    if (!(Test-Path -LiteralPath (Join-Path $shelf 'outputs/checkout_store_retail01/daily_bill.json') -PathType Leaf)) { return }
+    Push-Location -LiteralPath $shelf -ErrorAction Stop
+    try {
+        $raw=& node 'storefront/v2/checkout_retail_daily.mjs' 2>$null | Out-String
+        if ($LASTEXITCODE -ne 0) { throw 'bill unavailable' }
+        $report=$raw | ConvertFrom-Json -ErrorAction Stop
+        if ($report.PSObject.Properties['off'] -and $report.off) { return }
+        if ($null -eq $report.issues -or $null -eq $report.pending) { throw 'bill response' }
+        $labels=@{missing='本店有交易但未取得账单';compare='交易明细有差异';orders='订单证据不完整';creating='微信仍在生成账单';original='跨日原单待核';expired='超过自动核对范围';format='账单格式或合计异常';checksum='账单校验失败'}
+        $labels.receipt='本机对账回执异常'
+        $parts=[Collections.Generic.List[string]]::new()
+        foreach ($issue in @($report.issues | Select-Object -First 3)) {
+            if ($issue.date -notmatch '^\d{4}-\d\d-\d\d$') { throw 'bill date' }
+            $label=$labels[[string]$issue.stage]
+            if (!$label) { $label='核对未完成' }
+            $parts.Add("$($issue.date) $label")
+        }
+        $extra=[int]$report.pending+@($report.issues).Count-$parts.Count
+        if ($extra -gt 0) { $parts.Add("另有 $extra 天待核") }
+        if ($parts.Count) { return '⚠️ 微信交易账单：'+($parts -join '；')+'。请对照商户平台核查，未自动改账。' }
+    } finally { Pop-Location }
+}
+
 function Build-Message($Snapshot, [bool]$Succeeded, [string]$FailureReason = '') {
     $modeName = switch ($Mode) { 'midday' { '定时' }; 'reminder' { '补录提醒' }; 'night' { '日结' }; default { '手动' } }
     if (-not $Succeeded) {
@@ -1453,6 +1480,11 @@ function Build-Message($Snapshot, [bool]$Succeeded, [string]$FailureReason = '')
     if ($Mode -eq 'reminder') {
         $lines = [Collections.Generic.List[string]]::new()
         $lines.Add("⏰ 23:00 日结前补录提醒")
+        foreach ($field in @('stock_todo_notice','trade_bill_notice')) {
+            if (($Snapshot -is [hashtable] -or $Snapshot.PSObject.Properties[$field]) -and $Snapshot.$field) {
+                $lines.Add($Snapshot.$field)
+            }
+        }
         $lines.Add('')
         $lines.Add('距离 00:00 日结还有 1 小时，请检查今天是否都已告诉经营管家：')
         $lines.Add('')
@@ -1777,6 +1809,20 @@ try {
     $targetedOrderNumbers = @(Get-TargetedOrderNumbers $orderResult $giftReconcileResult)
     $targetedMonthKeys = @(Get-TargetedMonthKeys $orderResult $targetedOrderNumbers ($Mode -eq 'night'))
     if ($targetedMonthKeys.Count -eq 0) { $targetedMonthKeys = @($Date.ToString('yyyy-MM')) }
+    $includeRetail = $MiniRetail -and -not ($DryRun -or $SkipSync -or $SkipOrders -or $FullRebuild)
+    $retailDelta = $null
+    if ($includeRetail -and $useNoChangeFastPath) {
+        # Never retry after a source write: a replay could mistake uncommitted rows for a no-op.
+        $stage = Invoke-WithRetry 'mini_retail' { Invoke-DailyLedgerSync -IncludeMiniRetail } 1
+        $retailDelta = $stage.value.mini_retail
+        if ($null -eq $retailDelta.count) { throw '小程序增量结果不完整' }
+        if ($retailDelta.count) {
+            $ledgerResult = $stage.value
+            $targetedMonthKeys = @($retailDelta.affected_months)
+            if ($Mode -eq 'night') { $targetedMonthKeys = @($targetedMonthKeys + $Date.ToString('yyyy-MM') | Sort-Object -Unique) }
+            $useNoChangeFastPath = $false
+        }
+    }
     if ($FullRebuild) {
         $executionPath = 'full'
         $executionPathReason = '每周全历史审计发现系统性问题，或人工明确要求完整重建'
@@ -1800,6 +1846,11 @@ try {
         foreach ($skippedStage in @('cost_snapshot','formula_verification','daily_ledger','integrity_audit')) {
             $stageTelemetry[$skippedStage] = [ordered]@{seconds=0.0;attempts=0;skipped=$true;reason='本次明确跳过同步'}
         }
+    } elseif ($retailDelta.count) {
+        $executionPath = 'targeted'
+        $executionPathReason = '仅刷新小程序订单变化月份'
+        $stage = Invoke-WithRetry 'integrity_audit' { Invoke-FinanceIntegrityAudit $targetedMonthKeys } 2
+        $integrityAuditResult = $stage.value
     } elseif ($useNoChangeFastPath) {
         $executionPath = 'no_change'
         $executionPathReason = '订单与赠品数据无变化'
@@ -1841,8 +1892,14 @@ try {
             Assert-FormulaRange '驾驶舱' 'C2:C19'
             return 'success'
         } 3
-        $stage = Invoke-WithRetry 'daily_ledger' { Invoke-DailyLedgerSync $targetedMonthKeys } 3
+        $attempts = if ($includeRetail) { 1 } else { 3 }
+        $stage = Invoke-WithRetry 'daily_ledger' { Invoke-DailyLedgerSync $targetedMonthKeys -IncludeMiniRetail:$includeRetail } $attempts
         $ledgerResult = $stage.value
+        if ($includeRetail) {
+            $retailDelta = $ledgerResult.mini_retail
+            if ($null -eq $retailDelta.count) { throw '小程序增量结果不完整' }
+            $targetedMonthKeys = @($targetedMonthKeys + @($retailDelta.affected_months) | Sort-Object -Unique)
+        }
         $stage = Invoke-WithRetry 'integrity_audit' { Invoke-FinanceIntegrityAudit $targetedMonthKeys } 2
         $integrityAuditResult = $stage.value
     } else {
@@ -1857,6 +1914,9 @@ try {
     $priorDayReports = [Collections.Generic.List[object]]::new()
     if (-not $DryRun -and -not $SkipSync) {
         $pastDates = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach ($day in @($retailDelta.affected_dates)) {
+            if ($day -and [string]$day -lt $dateText) { $null = $pastDates.Add([string]$day) }
+        }
         if ($null -ne $orderResult -and $null -ne $orderResult.PSObject.Properties['affected_dates']) {
             foreach ($day in @($orderResult.affected_dates)) {
                 if ($day -and [string]$day -lt $dateText) { $null = $pastDates.Add([string]$day) }
@@ -1909,6 +1969,29 @@ try {
             if ($watchText) { $syncWarnings.Add([string]$watchText) }
         } catch {
             $syncWarnings.Add('疑似漏记补货检查未完成，未推进库存基线。请核对库存快照、补货记录和待办事项，下一次新库存同步将重试。')
+        }
+    }
+    if ($includeRetail -and !$ForceResend -and !$Silent -and (
+        ($Mode -eq 'reminder' -and $Date.Date -eq [datetime]::Today) -or
+        ($Mode -eq 'night' -and $Date.Date -eq [datetime]::Today.AddDays(-1)))) {
+        try {
+            . (Join-Path $projectRoot 'agent/stock_todos.ps1')
+            $stockNotice=Invoke-StockTodos $projectRoot $dateText
+        } catch {
+            $stockNotice='⚠️ 待扣库存未完整核对，请对照线下订单和已提货记录；已处理的勿重复扣。'
+        }
+        if ($stockNotice) {
+            if ($Mode -eq 'night') { $syncWarnings.Add($stockNotice) }
+            else { $snapshot | Add-Member -NotePropertyName stock_todo_notice -NotePropertyValue $stockNotice }
+        }
+    }
+    if ($includeRetail -and !$ForceResend -and $Date.Date -eq [datetime]::Today -and
+        [datetime]::Now.Hour -ge 11 -and (($Mode -eq 'midday' -and $Silent) -or ($Mode -eq 'reminder' -and !$Silent))) {
+        try { $billNotice=Get-TradeBillNotice }
+        catch { $billNotice='⚠️ 微信交易账单核对未完成，请检查私有服务与本机回执。未自动改账。' }
+        if ($billNotice) {
+            if ($Mode -eq 'reminder') { $snapshot | Add-Member -NotePropertyName trade_bill_notice -NotePropertyValue $billNotice }
+            else { $syncWarnings.Add($billNotice) }
         }
     }
     $snapshot | Add-Member -NotePropertyName sync_warnings -NotePropertyValue @($syncWarnings)
