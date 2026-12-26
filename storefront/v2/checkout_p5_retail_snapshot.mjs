@@ -46,6 +46,17 @@ export function appendThree(history,original,record){
   return {labels,valid:original.valid.concat(unchanged(history,start,extra))};
 }
 export async function snapshot(){
+  const {cfg,data,labels}=await localBatch();
+  assert(data.root===await storageRoot(cfg));
+  return {cfg,data,labels};
+}
+// Read-only printing relies on a previously verified publish receipt, never a live cloud session.
+export async function printBatch(){
+  const {cfg,data,labels,history}=await localBatch();
+  await dailyReceipt(data);
+  return {appid:cfg.appid,data,labels,history};
+}
+async function localBatch(){
   const {history}=await checkedHistory(),{info,raw}=history.at(-1);
   const record=await read("outputs/checkout_scan_labels01/bindings.json");
   const original=retained(history,record);
@@ -53,7 +64,7 @@ export async function snapshot(){
   const active=await read(join(extraDir,"active.json")).catch(e=>{if(e.code!=="ENOENT")throw e;return null;});
   const {labels,valid}=active?appendThree(history,original,active):original;
   const cfg=await settings();
-  assert(info.at<=Date.now()&&Date.now()-info.at<30*3600000&&info.root===await storageRoot(cfg));
+  assert(info.at<=Date.now()&&Date.now()-info.at<30*3600000);
   const images={};
   for(const key of checkManifest(JSON.parse(raw)).keys()){
     assert(/^[a-f0-9]{32}$/.test(info.images[key]));
@@ -61,7 +72,7 @@ export async function snapshot(){
   }
   const allowed=valid.map(l=>l.id);
   const data={raw,updatedAt:info.at,revision:info.revision,root:info.root,images,allowed};
-  return {cfg,data,labels};
+  return {cfg,data,labels,history};
 }
 export async function dailyReceipt(data){
   const file=join(base,"daily",String(data.updatedAt));

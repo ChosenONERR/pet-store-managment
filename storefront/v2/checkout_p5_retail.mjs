@@ -49,9 +49,10 @@ export async function paymentHost(cloud,cfg,merchant){
   let previous,handler;
   return async packet=>{
     const action=packet?._action;
-    if(action==="store_bill"){
+    if(action==="store_bill"||action==="store_daily_bill"){
+      if(action==="store_daily_bill"&&(!cfg.live||cfg.policy.audience!=="customers"))return denied;
       const {audit,billHeaders}=await import("./checkout_p5_retail_bill.mjs");
-      return audit({cloud,policy:cfg.policy,merchant:{...merchant,billHeaders}},packet.date);
+      return audit({cloud,policy:cfg.policy,merchant:{...merchant,billHeaders}},packet.date,action==="store_daily_bill");
     }
     if(!["store_status","store_customer","store_timer","p5_notice"].includes(action))return denied;
     const batch=await current(),policy=scope(cfg,batch);

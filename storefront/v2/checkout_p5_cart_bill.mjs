@@ -92,7 +92,21 @@ function compare(o,row){
 
 // No raw identities or bill text in the result. Even a valid file is not
 // proof of payment: this never authorizes fulfillment or a wallet mutation.
-export function reconcileCartBills({appid,mchid,orders,bills}){
+export function reconcileCartBills(input){
+  return reconcile(input);
+}
+
+// Expected events are resolved by the private host, never by the requesting client.
+export function reconcileDay({appid,mchid,events,date,text}){
+  const expected=new Map();
+  for(const {order,pay,refund} of events){
+    check(order.status==="paid"&&(pay||refund)&&!expected.has(order.out_trade_no));
+    expected.set(order.out_trade_no,{pay,refund});
+  }
+  return reconcile({appid,mchid,orders:events.map(e=>e.order),bills:[{date,text}]},expected);
+}
+
+function reconcile({appid,mchid,orders,bills},expected){
   check(typeof appid==="string"&&appid&&typeof mchid==="string"&&mchid&&
     Array.isArray(bills)&&bills.length&&Array.isArray(orders));
   const index=new Map(),days=new Set(),seen=new Map(),issues=[];
@@ -118,6 +132,7 @@ export function reconcileCartBills({appid,mchid,orders,bills}){
       if(!o){flag(id,"账单有记录，订单未找到",date);continue;}
       const kind=row.交易状态;
       if(!["SUCCESS","REFUND"].includes(kind)){flag(id,"未支持的交易状态",date);continue;}
+      if(expected&&!expected.get(id)[kind==="SUCCESS"?"pay":"refund"])flag(id,"交易日期不符",date);
       const keys=[kind+":"+id,kind+":wx:"+row.微信订单号];
       if(kind==="REFUND")keys.push("refund:"+row.微信退款单号,"ref:"+row.商户退款单号);
       if(keys.some(key=>seen.has(key)))flag(id,"重复流水",date);
@@ -130,11 +145,11 @@ export function reconcileCartBills({appid,mchid,orders,bills}){
   }
   for(const [id,o] of index){
     const paid=seen.get("SUCCESS:"+id),refund=seen.get("REFUND:"+id);
-    if(o.status==="paid"&&!paid)flag(id,"缺支付明细");
-    if(o.refund&&!refund)flag(id,"缺退款明细，需查原退款单");
+    if((expected?expected.get(id).pay:o.status==="paid")&&!paid)flag(id,"缺支付明细");
+    if((expected?expected.get(id).refund:o.refund)&&!refund)flag(id,"缺退款明细，需查原退款单");
     if(paid&&refund&&refund<paid)flag(id,"退款早于支付");
   }
-  if(!seen.size&&!issues.length)flag("","无可核对的本小程序交易");
+  if(!expected&&!seen.size&&!issues.length)flag("","无可核对的本小程序交易");
   check(Object.values(totals).every(Number.isSafeInteger));
   return issues.length?{ok:false,issues}:{ok:true,...totals};
 }

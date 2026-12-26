@@ -1,5 +1,19 @@
 # 宠速星系统地图与脚本登记表
 
+## 2026-12-26 微信交易日对账
+
+已按店主授权完成 bill01 更新与 12/23—25 真实验收，两个私有版本均通过营业状态复查。本机 daily_bill.json 自 12/25 账单起启用。旧两日验收入口对第二日的笔数假设不再成立，禁止据此判断当前差异。专项发布工具有独占回执，不可重跑；后续升级需重新核对已启用版本。
+
+获准的专项发布工具 storefront/v2/checkout_retail_bill_rollout.mjs，依赖已有 CloudBase CLI、storeCloud 和本机已核验部署目录，仅按 check → pay → timer → verify → enable 执行。校验私有权限、路由、活动版本；仅更新原包的对账模块、分派分支与私有管理入口。保留原包、版本和已发布候选，禁止盲目重跑、变更配置权限或启用发货。验收只读核对真实交易和原路退款汇总；启用开关单独写入，不改上一版回执。
+
+经营系统 Hourly 调用 storefront/v2/checkout_retail_daily.mjs，需独立批准的 daily_bill.json、storeCloud 私有权限和两个服务版本匹配。checkout_p5_retail_admin.cjs → checkout_p5_retail.mjs → checkout_p5_retail_bill.mjs → checkout_p5_cart_bill.mjs；只读本店订单与微信 ALL 交易账单，核验支付、受理退款日期与金额，跨日证据不足时只查原单。保留旧验收。只输出汇总和异常类别，不存账单原文、身份或签名链接，不写云端，不发起支付、退款或自动改账。测试使用合成数据与本机临时签名，禁止以部署脚本作测试。
+
+本机回归：storefront/v2/checkout_retail_daily.test.mjs 合成订单、微信签名回包及账单，覆盖异常和跨日归属。经营系统 11—23 点触发，最近 60 天内优先新日期并轮换补缺，坏回执不覆盖、超期提示人工核实。agent/state/wechat_bill_yyyy-MM-dd.json 只存日期、成功标记、订单数及支付退款分额，不自动清理。未批准不建开关文件。
+
+## 店主按需补签
+
+经营助手的专用私聊指令调用 storefront/v2/checkout_reprint.mjs，复用 checkout_p5_retail_snapshot.mjs 的本机核验和 dailyReceipt、checkout_release_labels.py 的版式及逐图校验；依赖现有 Node 和本机 Python PDF 环境。只读本机已发布批次、有效绑定及正式 JPG 回执，一次最多 32 张跨货架拼一页。生成的文件仅在本机按日期和请求独占留存，不入库，不自动清理。不得获取微信凭证、重签、上传、修改线上或输出原码。离线回归 checkout_reprint.test.mjs。
+
 ## 小程序 1.1.0 源码恢复与复核
 
 独立分支检出时由 `storefront/.gitattributes` 保留模板与组装源码的原始换行，避免不同 Git 环境改变手机包字节。手工复核入口见 `design/store_release.md`，通过 `storefront/v2/checkout_p5_store.mjs` 的 `storePhone` 读取本机验收基准和名片，组装内存文件集。禁止提交私人材料、跳过校验或借复核执行部署、交易及发布。

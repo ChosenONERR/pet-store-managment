@@ -1,5 +1,6 @@
 """Print only the matched, unaltered release images. No raw previews."""
 import io
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -13,10 +14,14 @@ from reportlab import rl_config
 rl_config.useA85 = False
 root = Path(sys.argv[1])
 check = sys.argv[2] == "check"
+selected = sys.argv[2] == "selected"
 job = template.job = json.load(sys.stdin.buffer)
 rows = job["rows"]
 supplement = root.name == "kw5131_5133"
-if supplement:
+if selected:
+    if not __debug__ or not 1 <= len(rows) <= 32 or not job["color"] or not job["wechat"]:
+        raise ValueError("Invalid reprint job")
+elif supplement:
     assert [r["kw"] for r in rows] == ["5131", "5132", "5133"]
     assert all(r["shelf"] == 5 for r in rows)
 else:
@@ -36,12 +41,24 @@ if check:
 else:
     for row in rows:
         path = root / "codes" / ("KW"+row["kw"]+".jpg")
-        assert path == Path(row["image"])
+        if selected:
+            path = Path(row["image"])
+            assert path.name == "KW"+row["kw"]+".jpg"
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == row["digest"]
+        else:
+            assert path == Path(row["image"])
         with Image.open(path) as im:
             assert im.format == "JPEG" and im.size == (640,640)
             im.load()
 
-template.shelf_pages(pages)
+if selected:
+    template.header("按需补打", "微信正式码  /  本页 %d 张" % len(rows), "单张 45 × 30 mm   /   沿色框裁切")
+    entries = []
+    for i, row in enumerate(rows):
+        template.label(10.5+48*(i % 4), 27+32*(i//4), row, entries)
+    template.finish(pages, 1, entries)
+else:
+    template.shelf_pages(pages)
 c.save()
 assert [kw for page in pages for _, _, kw in page] == [r["kw"] for r in rows]
 result = output.getvalue()
@@ -63,6 +80,8 @@ for i, entries in enumerate(pages):
         if not check:
             data = images[j].get_data()
             assert data == Path(items[kw]["image"]).read_bytes(), "Code image mismatch at "+kw
+            if selected:
+                assert hashlib.sha256(data).hexdigest() == items[kw]["digest"]
     if not check or i in (0,len(pages)-1):
         pg = doc[i]
         bitmap = pg.render(scale=2)
@@ -80,6 +99,9 @@ for i, entries in enumerate(pages):
         bitmap.close()
         pg.close()
 doc.close()
+if selected:
+    sys.stdout.buffer.write(result)
+    sys.exit(0)
 if not check:
     for i,img in enumerate(proofs):
         with (root / ("masked-%d.png"%i)).open("xb") as f:
