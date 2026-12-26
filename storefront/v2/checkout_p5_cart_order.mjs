@@ -62,8 +62,21 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
   check(/^wx[a-f0-9]{16}$/.test(appid)&&/^\d{10}$/.test(mchid)&&/^[-a-z0-9]{4,64}$/.test(env)&&
     /^checkout_p5_cart_[a-z0-9]{6,32}$/.test(collection)&&positive(maxAge)&&positive(maxDue)&&
     policy.access==="members"&&Array.isArray(policy.members));
-  const trial=collection==="checkout_p5_cart_centmall01";
-  if(trial){
+  // Fail closed even if the private candidate is started without its coupon.
+  const retail=collection==="checkout_p5_cart_store01"&&policy.edition==="retail01";
+  if(retail)check(!policy.centSku&&!policy.ticketCampaign&&maxDue>1&&maxDue<=999999999&&
+    policy.members.includes(policy.shopOwner)&&policy.returnValidCoupons===true);
+  const restricted=collection==="checkout_p5_cart_store01"&&!retail;
+  const trial=restricted||collection==="checkout_p5_cart_centmall01";
+  // Only the second private store campaign has its own single-use reservation.
+  const pickupTrial=restricted&&policy.ticketCampaign?.id===2;
+  const trialKey=pickupTrial?appid+":pickup02":appid;
+  if(restricted){
+    const t=policy.ticketCampaign?.terms;
+    check(maxDue===1&&policy.members.includes(policy.shopOwner)&&/^p-\d{39}$/.test(policy.centSku)&&
+      positive(policy.ticketCampaign?.id)&&!validateTerms(t)&&t.type==="minus"&&t.value===t.min-1&&
+      t.limit===1&&t.per===1&&!t.stack&&t.show);
+  }else if(trial){
     const t=policy.ticketCampaign?.terms;
     check(maxDue===1&&new Set(policy.members).size===2&&policy.members.length===2&&
       policy.members.includes(policy.shopOwner)&&policy.members.every(x=>/^[a-f0-9]{64}$/.test(x))&&
@@ -86,13 +99,24 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
     check(positive(time)&&positive(time+lifetime));
     const goods=priceItems({approved:true,revision:catalog.revision,at:catalog.updatedAt,
       find:key=>stock.get(key)},lines,time,maxAge);
-    const available=wallet.filter(g=>g.status==="available")
+    const available=wallet.filter(g=>g.status==="available"&&!testGrant(g))
       .map(g=>({...g.terms,id:g.id,tickets:[{user:owner}]})).sort((a,b)=>a.id<b.id?-1:1);
     const best=quote(goods.subtotal,available,owner,time);
     check(positive(best.due)&&best.due<=maxDue);
+    if(restricted){
+      const {id,terms}=policy.ticketCampaign;
+      const ticket="campaign-"+hash([appid,id]);
+      check(goods.lines.length===1&&goods.lines[0].id===policy.centSku&&goods.lines[0].qty===1&&
+        goods.subtotal===terms.min&&best.due===1&&best.lines.length===1&&
+        best.lines[0].id===ticket&&best.lines[0].saved===terms.value&&
+        wallet.some(g=>g.id===ticket&&isDeepStrictEqual(g.terms,terms)));
+    }
     return {...goods,due:best.due,discounts:best.lines};
   }
 
+  // Retain historic trial wallets for refunds. Never display or spend these grants in retail.
+  const excluded=retail?new Set([1,2].map(n=>"campaign-"+hash([appid,n]))):null;
+  const testGrant=g=>excluded?.has(g.id);
   async function handle(tx,owner,event,verified){
     const store=records(tx,collection,hash([appid,mchid,env,owner]));
     // A WeChat transaction may only be used once, across all buyers.
@@ -236,6 +260,8 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
     }
     if(event.action==="center"){
       const o=await loadOrder(event);
+      if(pickupTrial&&(event.pickup||event.refundAction)&&
+        (await ledger.read("trial",trialKey))?.orderId!==event.orderId)return denied;
       const {order}=await view(o);
       order.createdAt=o.createdAt;
       if(event.recheck){
@@ -339,7 +365,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
     if(["claimTicket","startTickets","pauseTickets"].includes(action))return campaign?campaignAction(await grants()):denied;
     if(action==="myTickets"){
       if(event.offset!==0)return denied;
-      const tickets=(await grants()).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+      const tickets=(await grants()).filter(g=>!testGrant(g)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
       const offers=campaign?await campaignAction(tickets):{};
       return {canManage:manager(owner),...(manager(owner)?{checkout:await checkoutState()}:{}),...offers,items:tickets.map(({terms,status},i)=>{
         const {type,min,value,cap,stack,start,end,useStart,useEnd}=terms;
@@ -364,7 +390,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
       }
       if((await checkoutState()).paused)return {paused:true};
       if(!accepting())return denied;
-      if(trial&&(manager(owner)||await ledger.read("trial",appid)))return denied;
+      if(trial&&(manager(owner)||await ledger.read("trial",trialKey)))return denied;
       const bill=await price(lines,await grants(),owner);
       if(draft?.bill&&draft.until-now()>65000&&isDeepStrictEqual(draft.bill,bill))
         return {key:previous,bill:display(bill),until:draft.until};
@@ -428,10 +454,10 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
     check(!await store.read("order",orderId));
     // Reserve in the order transaction. Closing or refunding never restores the trial.
     if(trial){
-      if(!channel||manager(owner)||current.due!==1||current.subtotal!==9800||
+      if(!channel||manager(owner)||current.due!==1||current.subtotal!==campaign.terms.min||
         current.discounts.length!==1||current.discounts[0].id!=="campaign-"+hash([appid,campaign.id])||
-        await ledger.read("trial",appid))return denied;
-      await ledger.write("trial",appid,{orderId});
+        await ledger.read("trial",trialKey))return denied;
+      await ledger.write("trial",trialKey,{orderId});
     }
     for(const line of current.discounts){
       const ticket=wallet.find(g=>g.id===line.id);

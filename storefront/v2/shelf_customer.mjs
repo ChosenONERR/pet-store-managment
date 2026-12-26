@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { build } from "./shelf_build.mjs";
+import {installPrivacy} from "./checkout_p5_privacy.mjs";
 import { settings, catalogPackage } from "./shelf_private.mjs";
 import { sha, digest, checkManifest } from "./cloud_catalog.mjs";
 
@@ -58,6 +59,7 @@ export async function customerPhone(cfg,mode="members") {
       }
       if (result.rejected === true)`);
   }
+  installPrivacy(phone);
   for (const [name,data] of phone) {
     if (name.endsWith(".js")) new Function(data);
     if (typeof data==="string") assert.doesNotMatch(data,/内测|预览|模拟商品|调试|vConsole|setEnableDebug|shelfPrivate|shelfWishTrial|127\.0\.0\.1/i,name);

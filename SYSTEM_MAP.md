@@ -1,5 +1,116 @@
 # 宠速星系统地图与脚本登记表
 
+## 小程序 1.1.0 源码恢复与复核
+
+独立分支检出时由 `storefront/.gitattributes` 保留模板与组装源码的原始换行，避免不同 Git 环境改变手机包字节。手工复核入口见 `design/store_release.md`，通过 `storefront/v2/checkout_p5_store.mjs` 的 `storePhone` 读取本机验收基准和名片，组装内存文件集。禁止提交私人材料、跳过校验或借复核执行部署、交易及发布。
+
+## 2026-12-25 五号架 KW5131、KW5132、KW5133 补签（专项，禁止盲重跑）
+
+- 店主要求同步最新商品并只追加三条正式绑定。导出仍由本人飞书私聊「同步商城」或原定时流程触发，不重放旧指令。storefront/v2/checkout_kw5131.mjs 手动检查、准备、启用、验证；依赖原 CloudBase CLI、open01/order、已核准的历史商品批次与当日同步回执。仅允许 checkoutStoreOrder 原包 policy.json 追加码表及同一货架快照扩充 allowed，保留原始 765 映射、回执和历史。订单、支付、退款、库存、数据库、前端、定时配置不改。未知云端状态先查证，不能盲目重复部署。
+- checkout_p5_retail_snapshot.mjs 以单独追加记录和历次快照保护货号与规格，原跟进进程加载新版后沿用同一规则；数据归档 outputs/checkout_store_retail01/kw5131/。checkout_release_labels.mjs / .py 仅在专项模式下另出三张，checkout_kw5131.cmd 供本人手动输入，不保存授权信息。D:/pet_store/website/outputs/checkout_scan_labels01/kw5131_5133/ 下 codes/ 为本批私有码图与回执，根目录为遮码校样与补打 PDF，独占保留，不提交、不自动清理。
+
+## 2026-12-25 全架正式微信商品码打印
+
+- 404 修复：本机手动运行的 checkout_release_labels.mjs 使用无尾斜杠的微信域名与单斜杠接口路径，获取凭证及生成正式码共用。只写本批打印件、商品码与校验回执，不改线上绑定，禁止输出凭证或响应正文。
+
+- 生成中断复查：checkout_release_labels.mjs 遇 HTTP 非成功响应仅给出阶段、数字状态及微信数字错误码；短暂网络故障采用有限退避，明确凭证错误不自动重试。原 --issue 同批核验收据后续做，须由店主本机输入，不记录请求、凭证或响应正文。
+
+- storefront/v2/checkout_release_labels.cmd 手动启动 checkout_release_labels.mjs，经 checkout_p5_retail_snapshot.mjs 核验本机当日商品回执及原 765 绑定、对照 open01。--check 只做排版预检；--issue 由店主隐藏输入凭据，调用微信稳定凭证、正式版小程序码接口，一货一码，不改库存、绑定或发布状态；仅同一映射且图片摘要吻合时续做。--print 离线复排已有全套图片。checkout_release_labels.py 使用 ReportLab、Pillow、pypdf、pypdfium2 与原猫狗六色模板核验版面、货号、价格及码图；旧方码解码库仅旧版需要。outputs/checkout_scan_labels01/release_01/ 本地保留，不入库、不覆盖、不自动清理。勿盲重跑或用体验码上架，发布后普通微信试扫再批印。
+
+## 2026-12-25 首页复验修正（优先于下方首两件方案）
+
+- 本地运行 node storefront/v2/checkout_p5_store.mjs，经 checkout_p5_store_feedback.mjs、checkout_p5_store_display.mjs 生成本机独占候选。首页重用原 list 五件分页与内存缓存，首次无数据时给出统一脚印加载提示，切回不重置缩略图遮罩。取消首行专用存储读写及 shelf_reader.mjs 两件分支，旧缓存不清理，无需部署后台。checkout_p5_store_loading.test.mjs 与 shelf_customer_images.test.mjs 离线检查同图刷新和分页。不得替换线上版本、上传、提审或改订单。
+
+## 2026-12-25 首页首行与商品分享候选（覆盖下方暂缓分享约定）
+
+- 本地 node storefront/v2/checkout_p5_store.mjs 组装手机包。checkout_p5_store_feedback.mjs、checkout_p5_store_display.mjs 仅处理首行、商品图片与微信好友转发；首页按货架隔离，仅缓存两项展示文字和有界缩略图，不保存图片链接、库存、价格或用户资料。shelf_reader.mjs 支持按需精简热门首屏；旧服务兼容，尚未部署。展示不能替代核价和库存检查。store_loading、store_feedback、shelf_customer_images 测试离线运行。
+- storefront/v2/checkout_trial_codes.mjs 手动 --check 只读核验本地已绑定价签、最近快照和库存；生成时需同版体验版已设置、本人运行 checkout_trial_codes.cmd（--trial）本机隐藏输入 AppSecret，限微信接口生成五张体验版样码至 outputs/checkout_scan_labels01/trial_<随机串>/，不写业务数据，不输出密钥、绑定码，不触发上传、发布或正式印刷。checkout_trial_codes.test.mjs 仅离线替身。
+
+## 2026-12-25 真机复验第二轮（本机候选）
+
+- 入口：storefront/v2/checkout_p5_store.mjs → checkout_p5_store_feedback.mjs。只改生成的首屏、主图加载及扫码反馈。微信小程序码 pages/cart 携带原绑定 scene，走 checkoutStoreOrder 只读 lookup 与 shelfCustomerStore 实时报价，用户主动扫码才可变更本地购物车；先展示商品，再核券重算。沿用原结算检查，禁止自动支付、发券、改库存、暴露码表、改分享或替换线上包。原文本价签仍只适用小程序内扫码。离线回归：checkout_p5_store_feedback.test.mjs、checkout_p5_store_loading.test.mjs；真机直扫需另行生成对应测试小程序码。
+- 后续待办（本轮不开发）：① 同城骑手配送，先确认麦芽田、青云聚信是否支持自有订单及可配送范围、计重报价、取消退单和店主确认派单；② 快递配送，确认承运商、运费模板及物流查询。两项上线前均需确认收件信息隐私授权、微信发货管理权限及实付配送费入账。商品分享主图只评估，待店主确认。
+
+## 2026-12-25 营业启用（取代下文候选阶段的默认关闭说明）
+
+- 本机 Petstar-Retail-Notify 在店主登录时由 agent/run_retail_notify.vbs 隐藏运行下述 --watch，非提升权限、单实例、无执行时限；需电脑联网且用户已登录。停止/禁用任务时保留检查点，不重置历史。核对 outputs/checkout_retail_notify.json 的 watermark 是否持续推进及暂停回执。简账入口在 D:/pet_store/website 的同名系统地图。
+- storefront/v2/checkout_retail_images.mjs：check 只读核对正式货架快照回执、原包及在线版本，activate 仅一次替换 shelfCustomerStore 包内 catalogue.cjs。outputs/checkout_store_retail01/images01 留存本次受保护构建及版本回执，禁止外传、清理或盲目重跑。不得切换权限、修改订单/支付或提交微信审核。
+
+- 星伴 Phase 2 零售店主通知（仅本机候选，默认关闭，未启动、未部署）：星伴工作树根目录 `node storefront/v2/checkout_retail_notify.mjs --dry-run` 仅预览合成消息；另获授权后同一 Windows 店主会话用 `node storefront/v2/checkout_retail_notify.mjs --watch` 前台真实运行，Ctrl+C 停止。不注册任务。仅从 `checkout_retail_feed.mjs` 的 readRetailOrders 读取已核验零售交易；付款、全额退款分别去重，退款中不发退款消息。沿用心愿队列的 D:/pet_store/website/agent/notify_storefront_owner.mjs 和该处 state/lark_user_identity.json，本机校验用户与应用绑定后通过飞书 CLI 机器人私聊店主（北京时间、尾号、实付/退款、券优惠、自提状态及商品数量规格，超长文本缩略）。不上传凭据、不打印原始异常、不写订单、财务表或云端回执。
+  - Windows 命名管道单实例。首次启动记录起点，不补发此前事件；每轮完成后等 3 秒，读取、校验或发送失败时不推进水位，退避 6–60 秒。休眠或重启从最近水位重叠回读 2 分钟，不早于起点。本机忽略区 `outputs/checkout_retail_notify.json` 仅存版本、时间水位及事件摘要回执（0 已确认，正数为首次可能发送时刻，-1 待人工核对）；同目录独占临时文件刷盘后原子替换，不自动清理。勿重置或盲目重放。发送结果不明仅在首次尝试后 55 分钟内复用同一幂等键；超时暂停该条并提示核对私聊。检查点异常或飞书要求人工确认时停止。离线测试 `node --test storefront/v2/checkout_retail_notify.test.mjs` 使用合成订单、内存检查点和模拟 CLI；不代替真实投递验收。
+
+- 星伴 Phase 2 零售订单源（仅本机源码，默认未接入）：`storefront/v2/checkout_retail_feed.mjs` 的 `readRetailOrders({since})` 按付款或退款确认毫秒时间（含边界）筛选，省略时全量；日后明确启用才可在星伴工作树根目录以 `node storefront/v2/checkout_retail_feed.mjs --ledger` 向私有管道输出单份 JSON。依赖 open01/order 营业策略、storeCloud 的 QUERY 分页、cart_order 作用域和 planDashboard；仅查正式集合订单、两轮试单占位和所需交易/退款凭证，按占位或专用券排除试单，保留原规格及分值，证据异常整批停止。同进程复用只读句柄（换配置须重启），不缓存订单；增量空窗一次带时间条件的 tcb 查询，不保证云端时间索引命中。每页最多 50 条，非事务快照，调用方须重叠回读并去重。不记录身份或原始应答、不落盘、不写账、不通知、不调度、不部署。仅用 `node --test storefront/v2/checkout_retail_feed.test.mjs` 离线替身验证。
+
+- 星伴云图片加载一期（仅本机，未部署）：storefront/v2/shelf_customer.cjs 的 catalogue 在原准入和图片路径核验后，为列表、详情和带图报价合并并发取链。依赖 shelf_reader.mjs 与云 SDK getTempFileURL；同实例同版本同根目录按实际文件 ID 最多缓存 512 条。签名有效期 900 秒，自取链请求开始仅复用 120 秒，预留手机端 660 秒（列表页 30 秒与预览/详情 60 秒并行，购物车可再缓存 600 秒）和 120 秒余量。返回前复查，等待期间超出复用窗口最多补签一次，仍超时则报错，后续可重试。仅内存，不缓存顾客或报价、不落盘、不打印链接、不写业务数据。node --test storefront/v2/shelf_customer_images.test.mjs 离线验证跨端有效期、并发补签及零售快照重读，不触发部署。
+
+- 2026-12-24 Phase 1 手机端加载优化（仅本机候选）：`storefront/v2/checkout_p5_store.mjs` 的 storePhone 在发布检查前调用 `checkout_p5_store_feedback.mjs` 的 applyFeedback，仅修改内存手机包。首页后续翻页并读两页、分类/搜索在切页时起读，沿用原分页、版本、筛选与去重；列表、详情和购物车减少重复图片等视图传输，交错连扫利用本轮已加记录并行查询，仍逐次核绑定、核价，换绑重新报价。禁止复用结算报价、订单或放宽准入；不改云端、财务、已验收包或线上数据。手动 `node --test storefront/v2/checkout_p5_store_loading.test.mjs` 用合成数据及 80ms/波的离线替身，若存在则只读 `outputs/checkout_store_F4XCox/phone/mini` 对照页面、app 和扫码逻辑，不写包、不联网，不代表真机时延。
+
+- 2026-12-24 店主确认已上线，价签改用探头猫狗和六架分色。仅本机 node storefront/v2/checkout_scan_labels.mjs print-color <Python>：复用原快照、绑定校验和扫码回放，再核对 open01 正式订单包版本和各商品映射；checkout_scan_labels.py 调用 checkout_scan_color.py 绘制矢量版，依赖原 ReportLab、微软雅黑、Pillow、pypdfium2 和 zxing-cpp。在 outputs/checkout_scan_labels01/ 独占生成 shelves-color-01.pdf（765 张、A4 27 页、45×30 mm、22 mm 码区）和 shelves-color-01-check.png（脱码预览，不可打印上架）。不修改线上、库存或绑定，不显示原码，不覆盖旧件，不盲目重跑；本批已逐码、逐货号、逐价验证。
+
+- 2026-12-24 16:02 正常营业后台已生效，open01 四个云端版本与回执一致，交易锁关闭，765 个码同批匹配，分钟补查交接已消费；未代付、未代退、未操作历史订单。原验收工程 69 文件比对、发布静态检查和 260 项自动测试通过。12/23 两笔微信支付及原退已核平，12/24 日账单未到出账时间。公众平台线上 1.0.2 未变，商城 1.0.0（12/24 13:09:53）停在提审前检查，未提交、未发布。认证/备案已完成，隐私指引已更新；待店主在介绍中明确微信支付，并核对仅有的生活服务-宠物（非医院类）与自营宠物用品销售类目的适用性。
+
+- 2026-12-24 店主授权覆盖下方双人限制和开业禁令：启用正常顾客权限、保留店主确认自提，微信发货管理不启用；只授权提交原商城版微信审核，不自动发布，不代付、代退或改历史。storefront/v2/checkout_p5_retail_open.mjs 依赖现有 CloudBase、stage01/pay03、原心愿包、offline-access 与有效货架快照。check 只读预检，activate 仅本次人工授权更新商品/心愿/订单/私有支付四个函数代码，verify 只读回查，outputs/checkout_store_retail01/open01/ 独占留存各包与版本回执；中断如回执不匹配须先核实云端，禁止盲目重跑。不变更前端、密钥、数据库结构、ACL、原任务或支付通知路由。checkout_p5_retail_deploy.mjs bill stage01 无附加参数时优先核对 open01 支付回执，仍只读日账单。
+
+- 2026-12-24 进入最后提审准备。微信开发者工具已上传原验收包 outputs/checkout_store_F4XCox/phone（1.0.0，1918013 字节），未提审、未发布；仍双人访问和交易锁定。已关本次诊断工程；商品、心愿、商户、旧单未修改。12/24 日账单待 12/25 10:00 后复核。官方发货管理账号状态不明，不能以 48001 或云 SDK -501001 判断豁免。未确认前不可切换真实上报或开放营业。
+- storefront/v2/checkout_p5_shipping_check.mjs 与 checkout_p5_shipping.cjs：依赖已登录的微信开发者工具、CloudBase CLI、wx-server-sdk，安装了单独的 checkoutStoreShipping，仅声明并查询本账号 isTradeManaged，管理端或原店主验证后可查，保留 outputs/checkout_store_retail01/shipping01–03 三版独占包，不可盲目重复安装。管理端缺少微信云调用凭证；checkout_p5_shipping_client.mjs 是独立诊断工程的本机模拟器检查，依赖临时 miniprogram-automator 0.13.0，未取到 SDKVersion，未获业务结果，不替代真机。checkout_p5_shipping_local.cmd / .mjs 为店主本机手动 HTTPS 复查入口，仅交互输入、不回显、不落盘，稳定凭证不强刷，仅查发货开通和交易结算管理确认，输出布尔值及错误码。--check 仅检查本机配置。
+- checkout_p5_pickup_report.mjs 接入 checkout_p5_retail.mjs、checkout_p5_retail_deploy.mjs 的私有商户包（仅本机，未部署），只在获准营业、reportPickup 且服务端已提供 STORE_MINI_APP_SECRET 时启用；凭据只在内存中，禁止写代码/聊天/日志。仅首次店主实际交货且微信支付原单复核一致后上报用户自提；结果不明转人工，不补历史、不自动重放、不改前端。需另行确认安全配置及启用后再联验，禁止拿退款单试发。checkout_p5_shipping.test.mjs 模拟验证接口边界和异常。
+
+- 2026-12-24 受限整合回执：shelfCustomerStore、checkoutStoreOrder 及私有商户端版本一致，原 765 码云端装载、本机逐码匹配，顾客与审核同权文件仅在 stage01/offline-access，交易仍锁定。checkoutStoreOrder 的 RetailRecheck01 已注册每分钟触发，未开业仅返回锁定；原补查函数旧任务保留。后台自动化测试含 checkout_p5_store.test.mjs、shelf_customer.test.mjs。12/23 日账单两笔各 1 分支付和两笔各 1 分退款已核平；12/24 一笔待出账，12/25 10:00 后仅运行 node storefront/v2/checkout_p5_retail_deploy.mjs bill stage01（不追加参数），不会写入、开业或触发新交易。勿以库内退款状态代替日账单。
+
+- 2026-12-24 店主已确认扫码复验通过，覆盖下方“待复验”。正式后台整合仅限原双微信、资金锁定。storefront/v2/checkout_p5_retail_deploy.mjs 依赖 store_db、cart_bundle、现有 CloudBase 管理会话与原服务回执，分 check/private/bill/store/verify/schedule 处理 stage01，写入 outputs/checkout_store_retail01/ 下独占版本包、回执和核准批次，不可盲目重跑或对外开放。仅更新指定服务代码及新补查触发器；不更改前端、秘钥、数据库结构、ACL、旧定时器或历史记录，不提审。checkout_p5_store_host.cjs、store_entry.cjs、store_access.mjs 与 checkout_p5_retail{,_entry,_catalog}.mjs/.cjs 将商城、订单及私有核价切到相同快照，checkout_p5_cart_order.mjs 按商品原有核价，排除两批专用券，不删历史券。未开放时不允许交易、补查关单、自提或退款；未启用微信自提上报。checkout_p5_retail_access.mjs 仅本机离线准备普通顾客/审核同权配置并校验价签，不带店主权限，不部署。
+- checkout_p5_retail_snapshot.mjs 从核准货架历史和原价签绑定表筛选同货号同规格同货架，上传私有 current.json 并回读，变更失配码停用。shelf_customer_sync.mjs 的 followRetail 仅在 enabled 存在且原每日同步成功后跟进；依赖现有 Petstar-CloudBase-Wishes 驻留任务，异常沿用原监测，不另开美团导出。checkout_p5_retail_admin.cjs 仅客户端禁用的旧定时服务承接管理端只读请求；checkout_p5_retail_bill.mjs 在私有商户函数仅查询 12/23、12/24 的微信 ALL 日账单，验签、校验下载、按正式与商城联调集合订单比对，checkout_p5_cart_bill.mjs 精确汇总五位手续费，金额仍按分；不记录原始账单。checkout_p5_cart_order.test.mjs 回归营业核价、旧券隔离、账单精度。
+
+- 2026-12-24 扫码首轮真机未通过，待复验，不提审。node storefront/v2/checkout_p5_store.mjs 调用 checkout_p5_store_feedback.mjs 在候选手机包组装时接通 source.cover，详情原图失败时回退同规格缩略图。车内扫码经原双微信 lookup 确认 SKU，再并行读图与不带图的全车 quote，连扫同码可并行查绑定及报价；仅本次完整同版本报价直交购物车，取消扫码回前台仍补查。图片仅在内存，不写持久化购物清单，不缓存核价、不预置码表。仅生成 outputs/checkout_store_F4XCox/phone 并由微信开发者工具预览，未部署、未改权限、未操作订单/资金/库存。与 FcCoe1 相比只变更扫码、图片、购物车相关 6 个 JS；本机执行 checkout_p5_store_guard.mjs、checkout_p5_release_check.mjs 及 node --test "storefront/v2/checkout*.test.mjs"（含 checkout_p5_store_feedback.test.mjs 异步回包与相机返回回归）。12 张旧码按原货架离线联测，图片临时链接使用本机替身，真机加载和时延待核。
+- 价签打印版更新：同下方 checkout_scan_labels.mjs print <Python> 与 checkout_scan_labels.py，沿用原批绑定及 A4 上 45×30 mm 尺寸，仅本机新增 outputs/checkout_scan_labels01/sample-bw.pdf（12 张实测）和 shelves-bw.pdf（765 张待接入），白底黑字、无黄色填充，逐页校验无彩色、逐码解码比对。保留彩版与 review.pdf，不重发码、不覆盖、不自动清理；全架未绑定前不批印或贴架。
+
+- 2026-12-24 店主已确认自提复验通过；扫码加购真机验收前不提审。storefront/v2/checkout_p5_store_feedback.mjs 仅调整候选页 pages/guide.wxml 的说明为“当前只能到店自提，配送服务正在开发中。”，由 checkout_p5_store_feedback.test.mjs 检查。outputs/checkout_store_FcCoe1/phone 与 D45UER 手机包仅该文案不同；开发者工具预览沿用原双账号限制，不重开支付、交货、退款。
+- 货架价签入口：node storefront/v2/checkout_scan_labels.mjs check 只读 checkedHistory、verifiedShelf、旧候选 12 个绑定和试点规格说明，按 sameSpec 等规则隔离歧义项，在本地用 storeShelfEntry 与 scanner 回放。2026-12-24 快照 852 项，765 项出签，未填货号 33、重号 12、库存不足 40、规格有变 1、缺少规格 1。issue 仅限首次分配，本批已执行，不可盲目重跑；outputs/checkout_scan_labels01/bindings.json 仅供服务端后续绑定，禁止入库、进手机包、输出码值或覆盖。
+- 同入口 print <Python> 调用 checkout_scan_labels.py（复用 checkout_print.py，依赖 reportlab、pypdfium2、Pillow、zxing-cpp），仅本机生成同批 A4 价签与脱码校样，逐码从 PDF 解码比对。仅用 sample-v2.pdf 实测旧候选的 12 个码；shelves-v3.pdf 为待接入 6 架 765 张，review.pdf 为 87 项待核清单。旧校样不用；未经确认不改云端绑定、商品或库存，全架接入复验前不批印、不上架。
+
+- 2026-12-24 01:12 后复核：verify pickup02 确认私有端已消费本轮定时交接。仅用微信开发者工具预览 D45UER 版，临时图本机交付，不入库。未代发券、付款、交货或退款，真机结果待店主确认。
+
+- 2026-12-24 01:11 自提复验 02 进度覆盖下方暂停状态。按店主明确授权，仅从 checkoutP5CartTick01 删除过期的 P5Cart01Part0（原 cron `0 19-59 9 22 12 * 2026`，如确需可另授权重建），其余 9 个旧任务及历史记录保留。通过 storefront/v2/checkout_p5_store_window.mjs 的 plan、schedule、open pickup02 已新增并核对单次 StoreCheck02 和 storeWindow02，不得重跑或续期。北京时间 12 月 24 日 02:44 起停发新券和新支付，03:00 停交货及退款操作。verify pickup02 仅核验窗口、私有开关及定时交接，不代店主操作，不得用旧订单自提。仅原双微信，非提审或上线。
+
+- 2026-12-24 01:05 自提复验 02 **暂停：未开窗、未发码**。手机包 outputs/checkout_store_D45UER/phone 相对上一版仅 app.wxss 的「按货架找货」黄色。入口 storefront/v2/checkout_p5_store_merchant.mjs 按 prepare、check、pay、timer、verify 加 pickup02 参数，本轮已更新及核实原私有支付、定时函数（不得盲目重跑），依赖 storeCloud、原双微信、01 回执与受限快照。独占包和新回执仅在 outputs/checkout_store_server01/pickup02/。checkout_p5_store_pickup.mjs 只读核实上一笔退一分、原活动和交易限额；store_host.cjs、store_cent.mjs、checkout_p5_cart_order.mjs 仅对 StoreCheck02/活动 2 启用独立一单额度及本批自提、退货后原路退款，未启用平台上报。checkout_p5_store_window.mjs 的 schedule pickup02 在原补查函数上返回 LimitExceeded.Trigger；回读 10 个旧任务仍保留、无 StoreCheck02、无 storeWindow02。未获明确许可禁止清理旧任务或绕过定时核验；不得重开 01、代发券收款退款、公开、提审。仅预定 01:00–03:00 北京时间，01:15 后需重新核准时间和快照，禁止盲目 open 或续期。静态及 231 项离线测试通过，不代表真机自提已通过。
+
+- 2026-12-24 上轮真机基本通过，反馈修复限本机。入口 `node storefront/v2/checkout_p5_store.mjs` 在原组装末尾调用 `checkout_p5_store_feedback.mjs`，读取原本机货架、联系配置与页面模板，仅生成新的本地独占手机目录（本次 `outputs/checkout_store_WIcB2Z/phone`，不入库、不自动清理）。调整购物车入口、心愿提示及隐私位置；核券与店主识别共用一次 myTickets，短暂失败最多再试两次，断网恢复重查，不重放写操作。首页提前并行取两页、预取全部商品首屏及点击的详情，列表内存最多 12 页、30 秒、换版失效；购物车只复用缩略图，不缓存报价。手动运行 `checkout_p5_store_guard.mjs <手机目录>` 比对原基线加指定变更，`checkout_p5_release_check.mjs <手机目录>` 静态检查，`node --test storefront/v2/checkout_p5_store_feedback.test.mjs` 为离线回归。未修改服务端或真实订单；原窗口已过期且按不交货关闭自提，禁止重跑、续期或代操作。发布前按 `design/store_release.md` 独立核对交货权限、微信要求与退款；本版未真机复验、未提审。
+
+- 2026-12-23 22:01 验收进度：本批 schedule、open 已完成，严禁再执行或另开批次。原 9 个触发器保留，新增一个当晚限定的分钟触发器；verify 已回读启用状态并核对本批定时交接已由私有端消费（只读指定交接，不代表已实付退款）。未代发券、下单或操作资金。尚未通过真机验收，未提审、未开放。
+
+- 2026-12-23 正式候选窗口（仅本次，禁止盲目重跑）：storefront/v2/checkout_p5_store_window.mjs 手动 plan 预检、schedule 仅新增 StoreCheck01、open 仅插入管理员集合 checkout_p5_cart_store01 的 storeWindow01、verify 只读核实窗口和触发器；依赖 storeCloud、原双微信绑定、已核准货架、私有版本回执、受限服务及冻结手机工程。只限北京时间 22:00 至午夜，每分钟按原交易查单、超时关单、查退款；提前 16 分钟停止新收款申请，只允许店主手动发一张券、顾客手动实付一分、店主手动原单退款一次，不交货。禁止覆盖、续期、代交易、改旧触发器、输出凭据、提审或公开。店主决定微信自提要求后续自行咨询，公开收款前核实。
+
+- 2026-12-23 候选复核：手动 node storefront/v2/checkout_p5_store_deploy.mjs verify 增加对云端订单入口、本地入口源文件和独占包的比对，并用 verifiedShelf、原双微信绑定及原回调配置交叉核对 outputs/checkout_store_server01 下订单、支付和补查包的策略。沿用 storeCloud 只读查询及无身份拒绝探测，不写业务记录、不部署、不发码；不替代实机、私有支付版本或自提适用性核实。结果及未决项见 design/store_release.md；未代咨询、未开窗。
+
+- 2026-12-23 受限候选更新（覆盖下方旧状态）：storefront/v2/checkout_p5_store_services.mjs 已按 prepare → shelfCustomerStore、shelfWishStore → verify 完成；以后只用 verify。依赖 store_db 的受限 CLI、原 currentBatch / functionsFor、双微信绑定、独占 services 目录，checkout_p5_store_pair.cjs 在两份隔离包内复核上下文及原双微信。仅受理同版商品读取和本人真实心愿提交，沿用原限流、收件和回执；部署校验不投递、不更新原有共享服务。checkout_p5_store.mjs 和 store_guard 只允许原基线 mini/source.js 的两个服务名切换，手机候选 outputs/checkout_store_RJrpiM/phone，手动 guard、release_check 和 store.test.mjs 复核。不得覆盖旧包。
+- storefront/v2/checkout_p5_store_merchant.mjs 经授权只在到期旧批上执行一次 prepare/check/pay/timer，已完成，严禁盲目重跑。后续仅停收期间用 verify；store_deploy.mjs verify 同步核对本次支付版本。依赖 CloudBase CLI、原商户 SDK、SCF 代码版本、同版货架和原回调，受限 ZIP 走 store_db.mjs 标准输入，不改环境及凭据。checkout_p5_store_host.cjs 仅在已禁客户端调用的私有支付、补查函数内执行，检查原商户与环境，缺少管理员窗口 storeWindow01 即停收。只读 checkOnly 已确认两端连通且停收。未创建窗口或新定时器，未发券、付款、退款、写订单、发码或提审。旧单已只读核实支付与退款各一分，不作为日账单。日账单改为 24 日 10 点后、发布前复核；隐私、自提适用性及审核可访问路径待确认。禁止直接对外放开当前双人一分策略。详见 design/store_release.md。
+
+- 2026-12-23 正式候选一分实付（仅本地开发，尚未启用）：storefront/v2/checkout_p5_store_cent.mjs 的 centPolicy / storeReceiver 由隔离私有宿主注入双微信绑定、同版核准货架、固定起点、商户和开关。只认已核实的 5003 规格 1 件、原价 1400 分、售价 994 分、店主手动开启 1 张减 993 分券、顾客实付 1 分。checkout_p5_cart_order.mjs 二次核价，checkout_p5_cart_store01 事务保留唯一建单名额；关单或退券不恢复名额。checkout_p5_cart_backend.mjs 仅该集合匹配已核实的微信回调路径。私有端只收 store_customer、store_timer（一次性转交）和 p5_notice（验签后唤醒查单）。拟读写本集合内授权、券、订单、交易和退款凭证；禁止助手代付退款、开公域、重置记录、修改密钥。手动 node --test storefront/v2/checkout_p5_cart_order.test.mjs 仅离线。shelf_customer_sync.mjs --check 与 shelf_wish_queue.mjs --check 已过，未投递。原两项共享服务为 customers 范围，非双人准入，需先解决候选隔离；账单、微信履约和隐私未核实，不得交付二维码或提审。
+
+- 2026-12-23 正式候选第一阶段已执行：checkout_p5_cart_store01 已创建并二次核对 ADMINONLY，cart_pending_due、buyer、history、trade 四索引定义一致。checkout_p5_store_db.mjs 以后只执行 verify，不重跑 init；indexes 仅缺失索引专项修复，不可盲跑。
+- storefront/v2/checkout_p5_store_deploy.mjs 单次 deploy 已部署 checkoutStoreOrder，今后仅用 verify（核原私有版本、路由、无触发器和无身份拒绝）。依赖 CloudBase CLI、cartBundle、verifiedShelf、原双微信绑定、本机 outputs/checkout_store_server01；checkout_p5_store_entry.cjs 双微信入口，使用 store_customer 独立封装，不把新订单送入旧一分流程。部署时未开通私有端正式处理、支付、退款或定时补查。订单、扫码和帮选无身份调用均拒绝。未变更共享货架、心愿、私有支付或旧记录。上限、正式支付接收及回调与补查、旧账单、权限、快照刷新和隐私核对完成前不交付二维码，不代付、退款或提审。
+
+- 本次已获正式集合及索引创建授权，覆盖下方未获授权记录。storefront/v2/checkout_p5_store_db.mjs 手动 init（专项，不可盲目重跑），verify 只读。依赖绑定环境、CloudBase CLI 3.10.1 和 cartBundle 索引定义，仅创建 checkout_p5_cart_store01、核对管理员权限和索引，不写订单、不改历史、禁止代付退款。
+
+- 最终验收准备：手动 node storefront/v2/checkout_p5_store_guard.mjs [待交付手机目录]，只读 settings、原门店配置、原双微信绑定和已核准快照；重新构建内存文件并逐字节对照 outputs/checkout_store_loI6Ww/phone（修复后未真机确认），拒绝文件变化，不输出内容。验收及提审前必须执行，不能代替云端、支付和真机核实。checkout_p5_store_access.mjs 在订单入口和私有消费者转交处要求同一服务端 pair，其他微信默认拒绝；未部署。不得用此限制代替已有商品及心愿服务的访问核查。正式库存按原计划只读快照核价，店主手调；不回写美团。正式集合及索引未获单独建库确认，不得启用实付。
+
+- 整合验收 01 已被店主否决，checkout_p5_store_live.mjs 仅允许 verify，不续期。下次验收须同拟提审包。手动 node storefront/v2/checkout_p5_store.mjs 在忽略区独占生成手机包，读取原货架电话、微信及名片，恢复原联系弹窗、到店礼、扫码、帮选、真实心愿。checkout_p5_privacy.mjs 限定链接样式；checkout_p5_release_check.mjs 和 checkout_p5_store.test.mjs 验证入口与行为。严禁输出联系信息、上传或将旧模拟包用于营业。
+- storefront/v2/checkout_p5_store.mjs 的 verifiedShelf 只读 checkedHistory 及 pilot01 已绑定实物码；checkout_p5_store_access.mjs 的 storeShelfEntry 在核实身份后解析对应版本价签、接收 assist；checkout_p5_store_pick.mjs 依赖云数据库事务、正式商品快照，拟在管理员集合 checkout_p5_cart_store01 的独立帮选记录保存 30 分钟有效选购码、商品、领取身份摘要及限频状态（写入时淘汰过期项），不触发付款或直接扣库存。未部署、未创建集合；商户权限、库存处理、账单与隐私后台未核实前不得开放。
+
+- storefront/v2/checkout_p5_store_live.mjs：手动单次 deploy，CloudBase CLI，checkoutStoreTrial01 复用原管理员模拟集合 checkout_p5_cart_mall01 内独立模拟商户 0000000007，核准货架副本、虚拟数量、原双微信、两小时；不操作正式资金库存或心愿。不盲目重跑。
+
+- v2/checkout_p5_store_access.mjs（storefront 下）：营业订单云端适配，独立 checkout_p5_cart_store01，按微信身份转交一次性授权，私有端 storePayment 绑定快照和商户，默认停收、停交付、停退款。storeTimer 仅供私有定时触发；正式启用另行授权。5053 不阻断全店。整合验收 01 于北京时间 2026-12-23 16:24:55 停受理，850 规格，仅手选，不提交心愿。首份本机候选 checkout_store_eAzVqg 含旧名片，禁止使用。
+
+- 正式营业整合候选：手动运行 node storefront/v2/checkout_p5_store.mjs，复用 shelf_customer 和 checkout_p5_cart_phone，读取本机货架配置及店主指定原联系配置的电话，独占写 outputs/checkout_store_<随机串>/phone。checkoutStoreOrder 为独立待部署入口；仅本地检查，不接验收服务、不改云端、库存或资金，禁提交含电话的产物。
+
+- 2026-12-23 店主确认营业保障模拟 01 真机通过。上线底稿见 design/store_release.md。storefront/v2/checkout_p5_privacy.mjs 随 shelf_customer 与 checkout_p5_cart_phone 本地构建在购物车和心愿页注入 wx.openPrivacyContract；不自动授权。checkout_p5_release_check.mjs 手动传手机工程目录，只读 mini 源文件、报告已知阻断，非发布许可；checkout_p5_privacy.test.mjs 本地验证。未上传、提审、发布或改后台。
+
+- 营业保障模拟 01（不可重跑）：storefront/v2/checkout_p5_ops_live.mjs 仅手动 verify，依赖已授权 CloudBase CLI；checkout_p5_ops_trial.cjs 为 checkoutP5OpsTrial，原双微信访问，2026-12-23 北京时间 14:46:52 停受理。仅原管理员模拟集合 checkout_p5_cart_mall01 的模拟商户 0000000006 范围读写订单、券、开关和凭证。12 月 23 日快照副本 850 规格，虚拟数量、5053 只留提摩西草。无真实资金、正式库存或财务写入；禁重启和修改其他批次。
+
+- 2026-12-23 店主决定：本期不做成交同步，下方驾驶舱预检候选冻结，不新增工作表。上线后沿用每小时同步和每日经营简账现有列，无券字段，自提配送费 0。见 design/store_checkout_plan.md「本期上线核对」和「上线后集中补开发」。
+
+- 驾驶舱小程序同步预检（未启用）：storefront/v2/checkout_p5_dashboard.mjs 的 planDashboard 依赖 cart_refund，输入受信宿主的订单、交易及退款凭证与已同步行，输出按单新增或更新计划，金额分、时间为本地核实时间，不是到账或利润。仅合成数据、拟用独立正式来源 checkout_p5_cart_store01（未建），不读云端、不写飞书、不改日结；拒绝验收来源。手动 node --test storefront/v2/checkout_p5_cart_order.test.mjs。原独立页签方案取消，不启用。
+- 上线后批次统一入口：design/store_checkout_plan.md「上线后集中补开发」，含飞书私信、自动对账、营销和渠道统计。
+
 - P6 轻量营业保障（仅本地）：storefront/v2/checkout_p5_cart_phone.mjs 生成工作台与订单页，cart_access / cart_order 处理店主 pauseCheckout、resumeCheckout，在既有私有事务集合按商户与应用读写带版本的 checkout 状态；cart.js 保留原单恢复，checkout_p5_center.js 在店主首屏每 15 秒只读 shopOrders，展开详情、加载历史或离开暂停，仅前台提示。已打开的微信收银台仍可支付。手动 node --test "storefront/v2/checkout*.test.mjs"。不发送飞书、不部署、不操作真实订单或库存。
 
 - 2026-12-23 店主反馈：商城实付一分 01 双微信真机验收通过。仅登记反馈，未另查商户流水；账单对账及自提上报条件仍待核验。禁止重开。

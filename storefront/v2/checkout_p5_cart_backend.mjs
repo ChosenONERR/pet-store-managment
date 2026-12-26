@@ -4,6 +4,7 @@ import {isDeepStrictEqual} from "node:util";
 import {cartOrderService} from "./checkout_p5_cart_order.mjs";
 import {verifiedBody,verifiedNotice} from "./checkout_p5_wechat.mjs";
 import {route} from "./checkout_p5_cart_relay.mjs";
+import {path as storeRoute} from "./checkout_p5_notice.mjs";
 export {cartNoticeRelay} from "./checkout_p5_cart_relay.mjs";
 
 const base="https://api.mch.weixin.qq.com/v3/pay/transactions/";
@@ -31,8 +32,9 @@ async function readPacket(response){
 // createSdk must construct a fresh private wechatpay-node-v3 client for each
 // request. Its HTTP service is scoped to exactly one operation and one order.
 function merchantChannel(policy,{appid,mchid,env,notifyUrl,platform,createSdk,request,enabled},now,allowRefund){
+  const callback=policy.collection==="checkout_p5_cart_store01"?storeRoute:route;
   check(policy.appid===appid&&policy.mchid===mchid&&env===policy.env&&
-    typeof notifyUrl==="string"&&notifyUrl.endsWith(route)&&new URL(notifyUrl).pathname===route&&
+    typeof notifyUrl==="string"&&notifyUrl.endsWith(callback)&&new URL(notifyUrl).pathname===callback&&
     typeof createSdk==="function"&&typeof enabled==="function"&&typeof request==="function"&&
     Buffer.isBuffer(platform?.apiV3Key)&&platform.apiV3Key.length===32);
   const publicKey={serial:platform.serial,publicKey:platform.publicKey};

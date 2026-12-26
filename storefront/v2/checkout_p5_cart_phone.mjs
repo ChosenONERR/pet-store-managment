@@ -1,5 +1,6 @@
 // Explicit candidate build only. No merchant name, live endpoint or deploy step.
 import assert from "node:assert/strict";
+import {installPrivacy} from "./checkout_p5_privacy.mjs";
 import {readFile} from "node:fs/promises";
 
 const source=name=>readFile(new URL(name,import.meta.url),"utf8");
@@ -80,6 +81,11 @@ module.exports=async(action,fields)=>{
 export async function integratedPhone({appid,env}){
   const {cloudPhone}=await import("./checkout_p4_cloud_phone.mjs");
   const files=await installCartCheckout(await cloudPhone({appid,env}),{env});
+  installPrivacy(files);
+  const guide="mini/pages/guide.wxml";
+  files.set(guide,files.get(guide)
+    .replace("小程序仅供选购，暂不支持在线支付和配送。","仅限到店自提，不提供配送。")
+    .replace("请到店选购，联系店主结算。","请在购物车结算，付款后向店主出示订单。"));
   const key="mini/demo_wallet.js",old=files.get(key);
   const start=old.indexOf("let state="),end=old.indexOf("function badge(");
   assert(start>0&&end>start);

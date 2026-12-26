@@ -21,6 +21,13 @@ function fen(value){
   check(Number.isSafeInteger(amount));
   return amount;
 }
+// WeChat ALL fees can have five decimal places. Compare in 1/100000 yuan.
+function amountOf(name,value){
+  if(name!=="手续费")return fen(value);
+  check(/^-?\d+\.(?:\d{2}|\d{5})$/.test(value));
+  const [whole,fraction]=value.split(".");
+  return BigInt(whole+fraction.padEnd(5,"0"));
+}
 function fields(line){
   const names=line.split(",");
   check(new Set(names).size===names.length);
@@ -48,13 +55,13 @@ function parseDay({date,text},mchid){
     check(time.startsWith(date+" ")&&Number.isFinite(Date.parse(iso))&&
       new Date(iso).toISOString()===iso&&row.商户号===mchid);
     for(const name of ["代金券金额",...sums.map(([k])=>k)]){
-      row[name]=fen(row[name]);
+      row[name]=amountOf(name,row[name]);
       check(name==="手续费"||row[name]>=0);
     }
   }
   for(const [name,total] of sums){
     const amount=rows.reduce((sum,r)=>sum+BigInt(r[name]),0n);
-    check(amount===BigInt(fen(totals[total])));
+    check(amount===BigInt(amountOf(name,totals[total])));
   }
   return rows;
 }

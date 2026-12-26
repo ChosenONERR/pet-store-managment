@@ -142,6 +142,20 @@ export async function catalogHealth(previous,snapshot,now,notify) {
     since:failed||alerted||noticeFailed?since:null};
 }
 
+// Mirror only after the ordinary sync has acknowledged the same shelf version.
+export async function followRetail(at) {
+  const folder=join(root,"../checkout_store_retail01");
+  const enabled=await readFile(join(folder,"enabled"),"utf8").catch(e=>{
+    if(e.code!=="ENOENT")throw e;
+  });
+  if(enabled===undefined)return;
+  ensure(/^stage\d{2}$/.test(enabled)&&Number.isSafeInteger(at),"retail activation");
+  const {publish,base}=await import("./checkout_p5_retail_snapshot.mjs");
+  ensure(folder===base,"retail directory");
+  if(!(await readdir(join(base,"daily"))).includes(at+".ok"))await publish(at);
+  ensure((await readdir(join(base,"daily"))).includes(at+".ok"),"retail receipt");
+}
+
 export async function follow(notify) {
   const file=join(root,"monitor.json");
   let state=await read(file).catch(e=>{if(e.code!=="ENOENT")throw e;return {};});
@@ -153,6 +167,7 @@ export async function follow(notify) {
       snapshot.local=local.at;
       snapshot.cards=local.cards;
       snapshot.active=(await read(status)).at;
+      if(snapshot.active===snapshot.local)await followRetail(snapshot.active);
     } catch {snapshot.error=true;}
     snapshot.watch=await read(join(root,"../xingban_shelf_private/watch.json")).catch(()=>null);
     state=await catalogHealth(state,snapshot,Date.now(),notify);

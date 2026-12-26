@@ -1,0 +1,9 @@
+# Preserve the source bytes used by the approved phone package.
+miniprogram/**/*.js text eol=crlf
+miniprogram/**/*.json text eol=crlf
+miniprogram/**/*.wxml text eol=crlf
+miniprogram/**/*.wxss text eol=crlf
+miniprogram/pages/guide.js text eol=lf
+miniprogram/pages/guide.wxml text eol=lf
+v2/checkout_* text=auto eol=lf
+v2/shelf_* text=auto eol=lf

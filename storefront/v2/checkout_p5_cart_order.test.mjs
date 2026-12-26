@@ -104,6 +104,24 @@ function fixture(oneCent=false,collectionName=collection){
   return {state,rows,options,docs,open,call:open(),db};
 }
 
+test("正式营业按商品核价：保留正常券，两批验收券留档但不可再用",async()=>{
+  const collection="checkout_p5_cart_store01";
+  const policy={collection,shopOwner:owner("second"),returnValidCoupons:true,edition:"retail01"};
+  for(const n of [0,1,2]){
+    const {open,docs}=fixture(false,collection);
+    const ticket=docs("wallet")[0][0];
+    if(n)ticket.id="campaign-"+hash([appid,n]);
+    const buyer=open("shopper",policy);
+    const result=await buyer(preview());
+    const due=n?9800:8800;
+    assert.equal(result.bill.due,due);
+    assert.equal((await buyer(submit(result.key))).order.bill.due,due);
+    assert.equal(docs("wallet")[0][0].status,n?"available":"held");
+    assert.equal(docs("trial").length,0);
+    assert.throws(()=>open("shopper",{...policy,maxDue:1}));
+  }
+});
+
 test("P5 双微信订单隔离验收：仅原顾客和店主、仅测试单、到期停用",async()=>{
   const {run}=await import("./checkout_p5_center_trial.cjs");
   const {db,docs}=fixture(false,"checkout_p5_cart_center01");
@@ -603,12 +621,7 @@ async function backendFixture(overrides={},bind,startFromCart=false,table=collec
       const result=await options.payment.exchange(action,params);
       return new Response(result.status===204?null:result.raw,{status:result.status,headers:result.headers});
     }};
-  if(startFromCart)return {...f,http};
-  const call=f.open();
-  const {key}=await call(preview());
-  const result=await call(submit(key));
-  const ref=result.order.id;
-  const invoke=async(patch={},badSignature=false,path="/p5/cart/notify")=>{
+  const notification=(ref,notice,relay)=>async(patch={},badSignature=false,path="/p5/cart/notify")=>{
     const message={appid,mchid,out_trade_no:ref,trade_type:"JSAPI",trade_state:"SUCCESS",
       payer:{openid:"shopper"},transaction_id:"transaction-1",
       amount:{total:8800,payer_total:8800,currency:"CNY",payer_currency:"CNY"},...patch};
@@ -621,11 +634,17 @@ async function backendFixture(overrides={},bind,startFromCart=false,table=collec
       nonce,ciphertext:encrypted.toString("base64")}});
     const headers=Object.fromEntries(Object.entries(p.headers).map(([k,v])=>[k.toLowerCase(),v]));
     if(badSignature)headers["wechatpay-signature"]="invalid";
-    return (bind?.relay??cartNoticeRelay)({method:"POST",url:path,headers:{...headers,"content-type":"application/json"},
+    return relay({method:"POST",url:path,headers:{...headers,"content-type":"application/json"},
       async *[Symbol.asyncIterator](){yield p.raw;}},async event=>({
-        requestId:"offline",statusCode:200,result:await call.notice(event)
+        requestId:"offline",statusCode:200,result:await notice(event)
       }));
   };
+  if(startFromCart)return {...f,http,notification};
+  const call=f.open();
+  const {key}=await call(preview());
+  const result=await call(submit(key));
+  const ref=result.order.id;
+  const invoke=notification(ref,call.notice,bind?.relay??cartNoticeRelay);
   return {...f,call,invoke,result,http,key,ref};
 }
 
@@ -718,6 +737,124 @@ test("商城整合：同一钱包贯穿估价、支付、提货、退货返券�
   assert.equal((await orders())[0].status,"refunded");
   await check("可使用","¥88.00");
   assert.equal((await buyer(preview())).bill.due,8800);
+  assert.equal(docs("order").length,1);
+});
+
+for(const campaignId of [1,2])test("正式候选批次"+campaignId+"：双微信限定一张券，单次交货权限、并发提交、原单退一分且不能再次付款",async()=>{
+  const {centPolicy,storeReceiver}=await import("./checkout_p5_store_cent.mjs");
+  const {storeShelfEntry,storeTimer}=await import("./checkout_p5_store_access.mjs");
+  const table="checkout_p5_cart_store01";
+  const {rows,docs,options,mock,calls,http,db,notification}=await backendFixture({amount:1},undefined,true,table);
+  docs("wallet")[0].splice(0);
+  const id="p-293671614173379063630147159021782648479";
+  Object.assign(rows[0],{id,code:"5003",originalPrice:14,discountPrice:9.94});
+  Object.assign(rows[1],{originalPrice:14,discountPrice:9.94});
+  const sheet=()=>{
+    const raw=JSON.stringify({version:1,date:"2026-12-15",tree:[["猫粮",[]]],rows});
+    return {raw,revision:sha(raw),updatedAt:at,labels:[{id,scene:"t2_"+"z".repeat(20)}]};
+  };
+  const shelf=sheet(),shopOwner=owner("second"),identityBatch="f".repeat(32);
+  const pair={appid,env,owner:shopOwner,identityBatch,guest:sha(identityBatch+owner("shopper"))};
+  const base={appid,env,mchid,shopOwner,revision:shelf.revision,updatedAt:at,maxAge:7200000,
+    collection:table,access:"customers"};
+  assert.equal(centPolicy(base,shelf,at).maxDue,1);
+  for(const change of [{quantity:0},{discountPrice:9.95},{originalPrice:15},{code:"5004"}]){
+    const original={...rows[0]};
+    Object.assign(rows[0],change);
+    assert.throws(()=>centPolicy({...base,revision:sheet().revision},sheet(),at));
+    rows[0]=original;
+  }
+  assert.throws(()=>centPolicy(base,shelf,at+1));
+  const host={policy:base,pair,cloud:{database:()=>db},triggerName:campaignId===2?"StoreCheck02":"StoreCheck01",now:()=>options.now};
+  const merchant={...options.merchant,notifyUrl:"https://example.invalid/p5/wechat/notify"};
+  const transport={merchant,shelf,start:at,allowOrders:()=>options.enabled,allowRefund:()=>options.refund,
+    allowPickup:()=>campaignId===2&&options.pickup===true};
+  const receive=storeReceiver(host,transport);
+  const timer=storeTimer({...host,forward:async request=>({requestId:"offline",
+    result:await receive({_action:"store_timer",request})})});
+  const tick=()=>timer({Type:"Timer",TriggerName:host.triggerName});
+  assert.ok((await timer({Type:"Timer",TriggerName:"other"})).denied);
+  assert.ok((await receive({_action:"store_timer",request:{_action:"cart_timer",triggerName:host.triggerName}})).denied);
+  assert.equal((await receive({_action:"p5_notice",body:"",headers:{}})).code,"FAIL");
+  const as=user=>{
+    const run=storeShelfEntry({...host,cloud:{database:()=>db,
+      getWXContext:()=>({APPID:appid,ENV:env,OPENID:user})},
+      forward:async request=>({requestId:"offline",result:await receive({_action:"store_customer",request})})},shelf);
+    return input=>run(input,{environment:{WX_APPID:appid,WX_OPENID:user}});
+  };
+  const buyer=as("shopper"),shop=as("second"),claim={action:"claimTicket",campaignId};
+  const basket={action:"preview",lines:[{id,qty:1}]};
+  assert.ok((await as("other")(claim)).denied);
+  options.enabled=false;
+  assert.ok((await shop({action:"startTickets",campaignId})).denied);
+  options.enabled=true;
+  assert.ok((await receive({_action:"store_customer",request:{_action:"cart_timer"}})).denied);
+  assert.ok((await shop({action:"startTickets",campaignId})).ok);
+  assert.ok((await shop(claim)).denied);
+  assert.ok(!(await buyer(basket)).key);
+  const {storePhone}=await import("./checkout_p5_store.mjs");
+  const phone=await storePhone({appid,env},{phone:"13800000000",wechat:"offline",cardImage:Buffer.from("offline")});
+  const service={},wallet={};
+  new Function("module","wx",phone.get("mini/cart_service.js"))(service,{cloud:{
+    init(){},async callFunction({name,data}){
+      assert.equal(name,"checkoutStoreOrder");
+      return {result:await buyer(data)};
+    }
+  }});
+  new Function("module","require","Date",phone.get("mini/wallet.js"))(wallet,()=>service.exports,
+    class extends Date{static now(){return options.now;}});
+  await wallet.exports.refresh();
+  assert.equal(wallet.exports.list()[0].title,"满9.94减9.93元");
+  assert.equal(await wallet.exports.take(campaignId),"领取成功");
+  assert.equal(wallet.exports.estimate("9.94").due,"¥0.01");
+  assert.ok(!(await buyer(preview(2,1))).key);
+  assert.ok(!(await buyer({action:"preview",lines:[{id,qty:2}]})).key);
+  assert.equal(http.length,0);
+  const {key,bill}=await buyer(basket);
+  assert.deepEqual([bill.original,bill.subtotal,bill.discounts[0].saved,bill.due],[1400,994,993,1]);
+  const results=await Promise.all([buyer(submit(key)),buyer(submit(key))]);
+  assert.equal(results.filter(r=>r.launch).length,1);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].action,"prepay");
+  assert.deepEqual(calls[0].body.amount,{total:1,currency:"CNY"});
+  mock.state="SUCCESS";
+  options.enabled=false;
+  const {relay,path}=await import("./checkout_p5_notice.mjs");
+  const notify=notification(docs("order")[0].out_trade_no,receive,relay);
+  const paid={amount:{total:1,payer_total:1,currency:"CNY",payer_currency:"CNY"}};
+  assert.equal((await notify(paid,true,path)).status,500);
+  assert.equal((await notify({},false,path)).status,500);
+  assert.equal((await tick()).checked,0);
+  assert.equal((await notify(paid,false,path)).status,204);
+  assert.equal(docs("order")[0].status,"pending");
+  assert.equal((await tick()).checked,1);
+  assert.equal((await notify(paid,false,path)).status,204);
+  assert.equal((await tick()).checked,0);
+  const {order}=await buyer(resolve(key));
+  assert.equal(order.receipt.amount,1);
+  const pick={action:"confirmPickup",orderId:order.id};
+  assert.ok((await shop(pick)).denied);
+  if(campaignId===2){
+    options.pickup=true;
+    assert.equal((await shop({action:"shopOrders",offset:0})).canPickup,true);
+    assert.ok((await buyer(pick)).denied);
+    const first=await shop(pick);
+    assert.equal(first.order.pickedUpAt,options.now);
+    options.now+=1000;
+    assert.equal((await shop(pick)).order.pickedUpAt,first.order.pickedUpAt);
+    assert.equal((await buyer({action:"myOrders",offset:0})).orders[0].pickedUpAt,first.order.pickedUpAt);
+  }
+  options.refund=true;
+  const refund={action:campaignId===2?"refundReturned":"refundOrder",orderId:order.id};
+  if(campaignId===2)assert.ok((await shop({...refund,action:"refundOrder"})).denied);
+  assert.ok((await buyer(refund)).denied);
+  await Promise.all([shop(refund),shop(refund)]);
+  assert.equal(http.filter(h=>h.method==="POST"&&h.url.endsWith("/refunds")).length,1);
+  assert.deepEqual(mock.post.amount,{total:1,refund:1,currency:"CNY"});
+  assert.equal(docs("wallet")[0][0].status,"available");
+  options.enabled=true;
+  assert.ok((await buyer(basket)).denied);
+  assert.equal(calls.filter(c=>c.action==="prepay").length,1);
   assert.equal(docs("order").length,1);
 });
 
@@ -837,6 +974,10 @@ test("交易账单：按券后实付与跨日原路退款分别核对，不写�
   const payment=tradeBill(docs("order")[0]);
   const audit=bills=>reconcileCartBills({appid,mchid,orders:docs("order"),bills});
   assert.deepEqual(audit([payment]),{ok:true,paidFen:8800,refundedFen:0});
+  const precise={...payment,text:payment.text.replaceAll("0.53","0.52801")};
+  assert.deepEqual(audit([precise]),{ok:true,paidFen:8800,refundedFen:0});
+  assert.throws(()=>audit([{...precise,text:precise.text.replace("0.52801","0.52802")}]),/账单/);
+  assert.throws(()=>audit([{...precise,text:precise.text.replace("88.00","88.00000")}]),/账单/);
   options.refund=true;
   await shop(refund);
   const snapshot=structuredClone(state.docs),o=docs("order")[0],back=tradeBill(o,true);
@@ -1365,4 +1506,25 @@ test("私有入口只消费一次对应请求，过期、跨人、改内容、�
   options.now+=6000;
   assert.deepEqual(await internal(forwarded),{denied:true});
   assert.equal(http.length,1);
+});
+test("驾驶舱预检：拒绝验收来源，已付去重，退款改原行，缺凭证停止",async()=>{
+  const {planDashboard}=await import("./checkout_p5_dashboard.mjs");
+  const {pay,shop,refund,state,options}=await afterSale();
+  const plan=(existing=[],collection="checkout_p5_cart_store01",documents=[...state.docs.values()])=>
+    planDashboard({collection,appid,mchid,documents,existing});
+  assert.deepEqual(plan(),[]);
+  await pay();
+  assert.throws(()=>plan([],"checkout_p5_cart_centmall01"));
+  const [sale]=plan();
+  assert.equal(sale.row.paidFen,8800);
+  assert.equal(sale.row.discountFen,1000);
+  assert.equal(sale.action,"insert");
+  assert.deepEqual(plan([sale.row]),[]);
+  options.refund=true;
+  await shop(refund);
+  const [back]=plan([sale.row]);
+  assert.equal(back.action,"update");
+  assert.equal(back.row.refundedFen,8800);
+  assert.deepEqual(plan([back.row]),[]);
+  assert.throws(()=>plan([],undefined,[...state.docs.values()].filter(d=>d.kind!=="refund")));
 });
