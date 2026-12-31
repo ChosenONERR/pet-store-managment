@@ -1,0 +1,9 @@
+{
+  "pages": ["entry"],
+  "window": {
+    "navigationBarTitleText": "宠速星 · 门口演练",
+    "navigationBarBackgroundColor": "#ffcf32",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#fffaf0"
+  }
+}

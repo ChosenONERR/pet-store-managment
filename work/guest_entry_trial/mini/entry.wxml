@@ -1,0 +1,84 @@
+<view class="door-mast">
+  <view class="tag">宠速星 · 到店演练 / 不开锁</view>
+  <view class="headline">{{stage === 'home' ? '来店里逛逛？' : stage === 'rider' ? '骑手取货' : stage === 'owner' ? '店主核对' : title}}</view>
+  <view class="cat"><view class="eyes">• ᴗ •</view></view>
+</view>
+<view class="door-sheet">
+  <block wx:if="{{stage === 'home'}}">
+    <view class="lead">今天来做什么？</view>
+    <button class="choice" bindtap="guest" disabled="{{busy}}"><view>我是顾客<view class="door-sub">进店选购 · 靠近门把手检测</view></view><view>→</view></button>
+    <button class="choice pale" bindtap="rider" disabled="{{busy}}"><view>我是骑手<view class="door-sub">取货找货 · 请扫原骑手码</view></view><view>→</view></button>
+    <button class="link" bindtap="owner" loading="{{busy}}" disabled="{{busy}}">店主核对入口</button>
+  </block>
+  <view class="lead" wx:elif="{{stage === 'rider'}}">请用微信扫一扫，扫描玻璃门上原有的「骑手扫码开门」二维码，按原流程开门、找货。</view>
+  <block wx:elif="{{stage === 'owner'}}">
+    <view class="lead">{{paused ? '当前已停用' : '演练中 · 仅限测试微信'}}</view>
+    <view class="stats">
+      <view>待审批<view class="big">{{waiting}} 人</view></view>
+      <view>今日模拟进店<view class="big">{{today}}</view></view>
+    </view>
+    <button class="{{paused ? '' : 'stop'}}" bindtap="manage" disabled="{{busy}}" data-action="{{paused ? 'resume' : 'pause'}}">{{paused ? '开启本次演练' : '紧急停用演练'}}</button>
+    <view class="tools"><text>每 3 秒更新</text><button class="link" bindtap="owner" loading="{{busy}}" disabled="{{busy}}">立即刷新</button></view>
+    <view class="hint" wx:if="{{hint}}">{{hint}}</view>
+    <view class="empty" wx:if="{{!members.length && !hint}}">{{paused ? '开启后，测试顾客才能申请。' : '暂无访客，收到申请会自动显示。'}}</view>
+    <view class="door-row" wx:for="{{members}}" wx:key="id">
+      <view class="lead">访客 {{item.id}} · {{item.waiting ? '待审批' : item.state === 'granted' ? '已授权' : item.state === 'blocked' ? '黑名单' : '未授权'}}</view>
+      <view class="timer" wx:if="{{item.waiting}}">还剩 {{item.seconds}} 秒 · 请先核对编号和本人。授权不会开门。</view>
+      <view class="buttons">
+        <block wx:if="{{item.waiting}}">
+          <button disabled="{{busy}}" bindtap="manage" data-id="{{item.id}}" data-request="{{item.request}}" data-action="approve">授权</button>
+          <button disabled="{{busy}}" class="pale" bindtap="manage" data-id="{{item.id}}" data-request="{{item.request}}" data-action="refuse">拒绝</button>
+        </block>
+        <button wx:if="{{item.state === 'granted'}}" disabled="{{busy}}" class="pale" bindtap="manage" data-id="{{item.id}}" data-action="revoke">撤销授权</button>
+        <button disabled="{{busy}}" class="link" bindtap="manage" data-id="{{item.id}}" data-action="{{item.state === 'blocked' ? 'unblock' : 'block'}}">{{item.state === 'blocked' ? '移出黑名单' : '拉黑'}}</button>
+      </view>
+    </view>
+    <view class="door-row lead">演练记录</view>
+    <block wx:if="{{hasHistory}}">
+      <view class="tools tabs">
+        <button class="{{filter === 'all' ? 'selected' : ''}}" data-filter="all" bindtap="historyFilter">全部</button>
+        <button class="{{filter === 'simulated' ? 'selected' : ''}}" data-filter="simulated" bindtap="historyFilter">模拟进店</button>
+        <button class="{{filter === 'limited' ? 'selected' : ''}}" data-filter="limited" bindtap="historyFilter">限频</button>
+      </view>
+      <view class="empty" wx:if="{{!logs.length}}">暂无此类记录</view>
+      <view class="log" wx:for="{{logs}}" wx:key="revision">
+        <view class="{{item.success ? 'ok' : ''}}">{{item.id}} · {{item.label}}</view><text>{{item.when}}</text>
+      </view>
+      <view class="door-sub">最近 60 条 · 北京时间 · 非真实开锁记录</view>
+    </block>
+    <block wx:else>
+      <view class="door-sub">当前后台仅提供最近 10 条事件，不代表通知已送达。</view>
+      <view class="note" wx:for="{{notices}}" wx:key="revision">{{item.text}}</view>
+    </block>
+  </block>
+  <block wx:else>
+    <block wx:if="{{stage === 'guest'}}">
+      <view class="lead">先加店主微信，方便核对本人</view>
+      <button wx:if="{{store}}" class="pale" bindtap="contactOwner">{{showCard ? '收起名片' : '查看店主微信名片'}}</button>
+      <image wx:if="{{store && showCard}}" class="card" src="/owner.png" mode="aspectFit" show-menu-by-longpress="{{true}}"/>
+      <view class="note">打开蓝牙，靠近门把手。只在手机上监听 8 秒，仅提交是否检测到信号。检测时请留在本页。</view>
+    </block>
+    <view class="note" wx:if="{{stage === 'recheck'}}">无需再次申请。请到门把手旁重新检测，之后手动点击模拟进店。</view>
+    <input wx:if="{{stage === 'guest' || (!configured && (stage === 'recheck' || stage === 'retry' || stage === 'expired' || stage === 'done'))}}" password maxlength="36" placeholder="测试人员填写蓝牙目标" bindinput="targetInput" />
+    <view wx:if="{{id}}" class="lead">访客编号 · {{id}}</view>
+    <view wx:if="{{stage === 'contact'}}" class="note">已检测到信号。请在倒计时结束前提交申请。</view>
+    <view wx:if="{{stage === 'waiting'}}" class="note">申请已提交，5 分钟内可切换微信。回来后若蓝牙验证已过期，只需重新检测。</view>
+    <view wx:if="{{stage === 'ready'}}" class="note">核对通过。请手动点击下方按钮完成演练，门不会打开。</view>
+    <button wx:if="{{stage === 'done' && store}}" bindtap="shop">回商城逛逛</button>
+    <view wx:if="{{hint}}" class="hint">{{hint}}</view>
+    <view wx:if="{{timer}}" class="timer">{{stage === 'limited' ? '重新检测还需 ' : stage === 'waiting' ? '申请剩余 ' : '蓝牙验证剩余 '}}{{timer}}</view>
+    <button wx:if="{{stage === 'contact'}}" disabled="{{busy}}" data-action="request" bindtap="next">申请店主授权</button>
+    <button wx:elif="{{stage === 'ready'}}" disabled="{{busy}}" data-action="simulate" bindtap="next">模拟进店</button>
+    <button wx:elif="{{stage === 'waiting'}}" class="pale" disabled="{{busy}}" data-action="cancel" bindtap="next">撤回申请</button>
+    <button wx:elif="{{stage === 'guest' || stage === 'retry' || stage === 'expired' || stage === 'done' || stage === 'recheck'}}" disabled="{{busy}}" loading="{{busy}}" bindtap="begin">{{stage === 'guest' ? '开始检测 · 8 秒' : '重新检测'}}</button>
+  </block>
+  <button wx:if="{{stage !== 'home'}}" class="link" bindtap="reset">返回入口</button>
+</view>
+<view wx:if="{{popup}}" class="shade">
+  <view class="modal">
+    <view class="lead">请稍后再试</view>
+    <view class="note">{{hint}}</view>
+    <view class="timer">还需等待 {{timer}}</view>
+    <button bindtap="dismiss">知道了</button>
+  </view>
+</view>

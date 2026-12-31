@@ -1,0 +1,8 @@
+{
+  "description": "本机独立蓝牙采样，不接商城",
+  "projectname": "guest-ble-probe",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "mini/",
+  "appid": "touristappid",
+  "setting": { "es6": true, "minified": false }
+}

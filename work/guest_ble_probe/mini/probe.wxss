@@ -1,0 +1,28 @@
+page{background:#fbf8ef;color:#30241b;font-size:30rpx}
+.hero{position:relative;background:#ffcf35;padding:31rpx 48rpx 84rpx}
+.badge{font-size:24rpx;font-weight:700;letter-spacing:2rpx}
+.headline{font-size:55rpx;font-weight:900;line-height:1.26;margin-top:20rpx}
+.bars{position:absolute;right:54rpx;bottom:100rpx;display:flex;align-items:flex-end;transform:rotate(-8deg)}
+.bars view{width:22rpx;height:32rpx;border-radius:14rpx;background:#36261b;margin:5rpx}
+.bars view:nth-child(2){height:58rpx}
+.bars view:nth-child(3){height:84rpx}
+.bars view:nth-child(4){height:110rpx;background:white}
+.panel,.summary{position:relative;background:white;padding:36rpx;border-radius:34rpx;margin:-42rpx 30rpx 22rpx}
+.summary{margin-top:0}
+.label{font-size:34rpx;font-weight:bold}
+.sub,.status,.report,.foot{font-size:27rpx;line-height:1.65;margin-top:17rpx;color:#6b5b50}
+input,.switch{background:#f7f4ed;border-radius:18rpx;padding:20rpx;margin:28rpx 0;font-size:28rpx}
+button{background:#ffcf35;border-radius:24rpx;color:#30241b;font-size:31rpx;line-height:92rpx;font-weight:bold}
+button::after{border:none}
+button[disabled]{background:#f0eee8;color:#70695d}
+.switch{display:flex;padding:8rpx}
+.switch button{flex:1;font-size:27rpx;line-height:76rpx;background:transparent;padding:0}
+.switch .active{background:white;border-radius:14rpx;color:#146557}
+.status,.report{color:#146557}
+.stop{background:#30241b;color:white}
+.line{border-bottom:1rpx dashed #ddd5c6;padding:21rpx 0}
+.spot{font-weight:bold}
+.label text{float:right;color:#7b7067;font-size:24rpx;font-weight:400}
+.value{text-align:right;font-size:27rpx;line-height:1.6}
+.reset{background:transparent;margin-top:20rpx;font-size:26rpx;line-height:72rpx}
+.foot{text-align:center;font-size:24rpx;padding:12rpx 30rpx 58rpx}

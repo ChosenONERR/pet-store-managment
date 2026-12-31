@@ -1,0 +1,9 @@
+{
+  "pages": ["probe"],
+  "window": {
+    "navigationBarTitleText": "宠速星 · 门口测信号",
+    "navigationBarBackgroundColor": "#ffcf35",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#fbf8ef"
+  }
+}

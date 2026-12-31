@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>宠速星 · 到店演练</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#30261f;--sun:#ffce32;--line:#e4dfd4;--soft:#71685f;--teal:#146557}
+body{margin:0;color:var(--ink);background:#f5f3ee;font:16px/1.55 'Microsoft YaHei UI','PingFang SC',sans-serif}
+button,select{color:inherit;font:inherit;cursor:pointer;border:0}
+button{font-weight:700;background:transparent;transition:transform .15s,background .15s}
+button:active{transform:scale(.97)}
+:focus-visible{outline:3px solid #137766;outline-offset:3px}
+main{max-width:930px;margin:auto;padding:26px 28px 38px}
+header,.row,.brand,.bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding:0 0 22px}
+.brand{font-weight:900;font-size:20px;letter-spacing:1px}
+.brand svg{width:38px;background:var(--sun);border-radius:13px;transform:rotate(-8deg)}
+.tag{color:var(--teal);font-size:13px;font-weight:700}
+.tag:before{content:"";display:inline-block;background:currentColor;border-radius:100%;width:7px;height:7px;vertical-align:2px;margin-right:7px}
+.layout{display:grid;grid-template-columns:minmax(330px,406px) 1fr;gap:clamp(24px,5vw,62px);align-items:start}
+.shop{border-radius:30px;overflow:hidden;background:white;box-shadow:0 14px 36px #46371712,0 0 0 1px #3923010b}
+.art{display:block;width:100%;background:var(--sun)}
+.content{padding:22px 26px 18px;text-align:center}
+#step{color:var(--teal);font-size:14px;font-weight:bold}
+h1,h2,h3,p{margin:0}
+h1{font-size:29px;line-height:1.35;margin:8px auto;letter-spacing:.5px}
+#copy{font-size:15px;color:var(--soft);min-height:52px;margin:0 auto 15px;text-wrap:pretty}
+#actions{display:grid;gap:10px;min-height:108px;align-content:start}
+#actions button,.primary{display:flex;justify-content:center;align-items:center;border-radius:16px;gap:10px;min-height:51px;background:#f5f3ed;font-size:17px}
+#actions button:first-child,.primary{background:var(--sun)}
+#actions button:hover,.primary:hover{box-shadow:inset 0 0 0 2px #50360f66}
+#actions svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bar{font-size:13px;border-top:1px dashed var(--line);padding-top:12px;margin-top:16px;color:var(--soft)}
+.bar button,.text{padding:6px 0;color:var(--teal);font-size:14px}
+aside{padding-top:10px}
+h2{font-size:25px}
+p.hint,small{font-size:14px;color:var(--soft)}
+p.hint{margin-top:6px}
+.row{padding:10px 0;min-height:58px}
+.group{padding:12px 0;border-bottom:1px solid #d9d4c8}
+select,.pill{background:white;border:1px solid var(--line);border-radius:11px;min-height:40px;font-size:14px;padding:6px 10px}
+.pill:hover{background:#fffcf3}
+label{font-size:15px;font-weight:600}
+#approval{padding:14px 16px;border-radius:15px;background:#fff5ce;margin-top:10px;font-size:14px}
+#approval div{display:flex;gap:10px;margin-top:10px}
+#approval button{flex:1;border-radius:10px;min-height:40px;font-size:15px}
+h3{font-size:16px}
+.note{border-left:4px solid var(--teal);background:white;padding:15px 18px;margin:20px 0 12px;border-radius:3px 13px 13px 3px}
+.note p{font-size:14px;margin-top:6px;color:#64584c}
+#clock{font-variant-numeric:tabular-nums}
+#limitDialog{width:min(350px,90vw);padding:26px;border:0;border-radius:24px;color:var(--ink);text-align:center;box-shadow:0 12px 40px #30261f2b}
+#limitDialog::backdrop{background:#241c1666}
+#limitDialog h2{font-size:22px}
+#limitReason{margin:10px 0;color:var(--soft);font-size:15px}
+#limitWait{background:#fff4c9;margin:16px 0;padding:12px 6px;font-size:20px;font-weight:bold;border-radius:14px;font-variant-numeric:tabular-nums}
+#limitDialog button{width:100%;margin-top:18px}
+#how{color:#53483b;margin-top:13px;font-size:14px}
+#how strong{display:block;color:var(--teal);margin-bottom:4px}
+#members{display:flex;gap:9px;margin-top:16px}
+#members button{border:1px solid var(--line);border-radius:14px;flex:1;padding:10px 3px;background:#fff;font-size:15px}
+#members small{display:block;font-weight:500;font-size:13px;margin-top:4px}
+#members [aria-pressed=true]{background:#fff1bc;border-color:#a97500;box-shadow:inset 0 0 0 1px #a97500}
+#members .blocked small,#block,#service.alert{color:#a82d22}
+#controls{border-bottom:1px dashed #cec9bd}
+#toggle[data-act=pause]{background:#ae3023;color:#fff;border:0;padding:8px 17px}
+#service{color:var(--teal);font-size:14px}
+#notice{white-space:pre-line}
+#history{margin-top:12px;font-size:13px;color:#615548}
+summary{cursor:pointer;color:var(--teal);font-weight:bold}
+#records{list-style:none;padding:0;max-height:175px;overflow:auto}
+#records li{border-top:1px solid var(--line);padding:7px 0}
+button:disabled{opacity:.5;cursor:not-allowed}
+@media(min-width:746px){.shop{position:sticky;top:18px}}
+@media(max-width:745px){
+ main{padding:16px 14px 34px;max-width:454px}
+ .layout{grid-template-columns:1fr;gap:20px}
+ .brand{font-size:17px;gap:6px}.brand svg{width:32px}.tag{font-size:12px}
+ header{padding-bottom:14px}
+ .art{height:auto}
+ .content{padding:15px 19px 10px}
+ h1{font-size:25px}aside{padding:6px 10px}
+ #copy{min-height:0;margin-bottom:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #tail{transform-origin:296px 194px;animation:wag 2s ease-in-out infinite alternate}
+ @keyframes wag{to{transform:rotate(10deg)}}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><g fill="#32251e"><ellipse cx="9" cy="16" rx="3.2" ry="4.3"/><ellipse cx="16" cy="11" rx="3.2" ry="4.4"/><ellipse cx="24" cy="11" rx="3.2" ry="4.4"/><ellipse cx="31" cy="16" rx="3.2" ry="4.3"/><path d="M10 26Q20 8 30 26Q33 34 20 30Q7 34 10 26"/></g></svg>宠速星宠物用品店</div>
+<span class="tag">离线演练 · 不开真门</span>
+</header>
+<div class="layout">
+<section class="shop" aria-label="顾客手机预览">
+<svg class="art" viewBox="0 0 410 228" role="img" aria-label="小狗和小猫趴在店门口迎接你">
+<g stroke="#35261c" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+<path d="M48 213V35H362V213" fill="#fff3c6"/>
+<path d="M82 212V64H328V212" fill="#aeddd8"/>
+<path d="M97 146L158 85M97 118L126 89M289 130L314 105" stroke="white" stroke-width="8" opacity=".6"/>
+<path d="M204 65V210" fill="none"/>
+<path d="M23 0V43a26 23 0 0 0 52 0a26 23 0 0 0 52 0a26 23 0 0 0 52 0a26 23 0 0 0 52 0a26 23 0 0 0 52 0a26 23 0 0 0 52 0a26 23 0 0 0 52 0V0" fill="#fff9ed"/>
+<path d="M75 0V43a26 23 0 0 0 52 0V0M179 0V43a26 23 0 0 0 52 0V0M283 0V43a26 23 0 0 0 52 0V0" fill="#ff8952"/>
+<path d="M70 206Q51 151 86 162Q94 166 98 183" fill="#ffab46"/>
+<path id="tail" d="M291 201Q347 194 336 152Q333 137 348 140Q362 145 351 180Q339 206 302 211" fill="#fffcf4"/>
+<path d="M89 209Q74 179 96 148Q85 76 107 82Q123 85 144 112Q162 106 181 114Q213 69 222 90Q227 112 215 145Q237 176 214 211" fill="#ffaf42"/>
+<path d="M101 103L106 130L122 119ZM209 104L192 121L206 130Z" stroke="none" fill="#ff946d"/>
+<path d="M105 203Q99 169 129 166Q146 166 149 135Q156 112 162 138Q164 166 187 169Q215 173 204 203" stroke="none" fill="#fffaf1"/>
+<path d="M119 153Q128 144 136 154M177 153Q185 144 193 153M143 174Q148 182 156 174Q165 182 170 174" fill="none"/>
+<path d="M149 165Q156 162 163 165L156 171Z" fill="#35261c"/>
+<path d="M149 178Q157 198 164 178" fill="#ff826e"/>
+<path d="M209 204Q195 176 212 152L210 111Q212 99 240 122Q259 117 278 122Q311 97 309 115L307 148Q326 183 303 205" fill="#fffdf5"/>
+<path d="M242 123L239 134M255 121L254 131M268 123L268 134" stroke="#c3874b" stroke-width="6"/>
+<path d="M226 161L197 154M226 169L199 171M295 161L320 156M295 170L321 174M248 174Q254 181 260 173Q267 181 272 174" fill="none"/>
+<g fill="#36251e"><ellipse cx="237" cy="156" rx="3" ry="5"/><ellipse cx="281" cy="156" rx="3" ry="5"/></g>
+<path d="M256 167H264L260 171Z" fill="#ff9179"/>
+<path d="M0 201H410V234H0" fill="#fff9e6"/>
+<path d="M110 207Q105 186 125 189Q140 189 137 207Q132 216 110 207ZM178 207Q172 186 192 189Q207 189 205 207Q196 215 178 207Z" fill="#fffbf3"/>
+<path d="M223 208Q219 189 237 190Q253 190 249 208Q243 215 223 208ZM269 208Q265 189 283 190Q299 190 295 208Q289 215 269 208Z" fill="#fffbf3"/>
+<path d="M250 97C218 81 245 66 250 80C261 63 277 84 250 97Z" fill="#ff7364"/>
+<path d="M43 93L48 106L59 111L48 116L43 129L39 116L27 111L39 106ZM357 77L361 88L372 92L361 96L357 107L353 96L343 92L353 88Z" fill="#fff" stroke-width="2.5"/>
+</g></svg>
+<div class="content">
+<div aria-live="polite"><div id="step"></div><h1 id="title"></h1><p id="copy"></p></div>
+<div id="actions"></div>
+<div class="bar"><span id="clock"></span><button data-act="scan">重新扫码演练 ↻</button></div>
+</div>
+</section>
+<aside>
+<div class="row"><h2>店主操作台</h2><button class="pill" id="toggle"></button></div>
+<p id="service" role="status"></p>
+<div id="members" aria-label="选择演练顾客">
+ <button data-act="g01">顾客 01<small></small></button>
+ <button data-act="g02">顾客 02<small></small></button>
+ <button data-act="g03">顾客 03<small></small></button>
+</div>
+<div class="row" id="controls">
+ <strong id="identity"></strong>
+ <button id="revoke" class="text" data-act="revoke">撤销授权</button>
+ <button id="block" class="text"></button>
+</div>
+<div id="approval" hidden>
+<strong id="applicant"></strong><br>模拟已在微信核对本人后，再决定是否同意。
+<div><button class="primary" data-act="approve">同意入店</button><button data-act="refuse">这次拒绝</button></div>
+</div>
+<div class="group">
+<div class="row"><label for="proximity">模拟蓝牙验证</label><select id="proximity">
+<option value="near">人在门口</option><option value="away">不在门口</option><option value="denied">未允许蓝牙</option></select></div>
+<div class="row"><label for="network">模拟网关</label><select id="network"><option value="online">网关在线</option><option value="offline">网关离线</option></select></div>
+<div class="row"><label>演练快进</label><div><button class="pill" data-act="skip30">＋30 秒</button> <button class="pill" data-act="skip300">＋5 分钟</button></div></div>
+<p class="hint">同一顾客可连续开门，5 分钟内最多 6 次。不同顾客之间间隔 5 秒。切换顾客会结束当前申请。</p>
+</div>
+<div class="note"><h3>飞书通知预览 · 未发送</h3><p id="notice" aria-live="polite"></p>
+<details id="history"><summary>本轮操作记录</summary><ol id="records"></ol></details>
+</div>
+<div id="how"><strong>怎么试？</strong><span id="guide"></span></div>
+<div class="bar"><small>只保存本标签页的模拟状态</small><button class="text" data-act="reset">重置演练</button></div>
+</aside>
+</div>
+</main>
+<dialog id="limitDialog" aria-labelledby="limitTitle" aria-describedby="limitReason limitWait">
+  <h2 id="limitTitle">请稍后再开门</h2>
+  <p id="limitReason"></p>
+  <div id="limitWait" role="timer"></div>
+  <small>如需立即进店，请联系店主。</small>
+  <form method="dialog"><button class="primary" autofocus>知道了</button></form>
+</dialog>
+<script src="guest_entry_policy.js"></script>
+<script src="guest_entry_notice.js"></script>
+<script src="guest_entry_flow.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const icons = {
+ guest: '<path d="M3 9h18l-2-6H5L3 9Zm1 0v12h16V9M9 21v-7h6v7"/>',
+ rider: '<circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="M5 17h8l4-7-2-5h-3m5 5 2 7M3 7h8v5H3z"/>',
+ enter: '<path d="M4 12h15m-6-6 6 6-6 6"/>'
+};
+const choices = {
+ limited:['开门次数限制','请稍后再开门','',[['guest','重新验证']]],
+ fault:['暂不开放','暂时无法自助进店','验证状态异常，请联系店主。',[['scan','返回身份选择']]],
+ choose:['到店自助服务','欢迎光临，您是？','进店选购和骑手取货，走不同的入口。',[['guest','我是顾客'],['rider','我是骑手']]],
+ rider:['骑手取货','请扫门上的骑手码','请用微信扫一扫门上原有的「骑手扫码开门」二维码，按原流程开门、找货。',[['scan','返回身份选择']]],
+ contact:['已验证在门口','首次进店，先联系店主','请添加店主微信并说明「我在门口，想进店选购」。店主同意后即可继续。',[['request','模拟已联系店主']]],
+ waiting:['首次到店','等待店主确认','请留在门口。店主同意后，还需要您亲自点击开门。',[['scan','取消申请']]],
+ ready:['已验证在门口','准备好进店了吗？','点击后将演练开门步骤，真实店门保持原状。',[['enter','点击开门 · 模拟']]],
+ done:['演练完成','请开右侧门 →','这里模拟开门成功后的提示。没有向真实门锁发送任何指令。',[['scan','模拟再次到店']]],
+ paused:['暂不开放','自助进店已暂停','请联系店主协助进店。骑手仍可使用原来的扫码入口。',[['scan','返回身份选择']]],
+ away:['未通过验证','请走近店门','请站在门口，打开手机蓝牙后再试。',[['guest','重新验证']]],
+ denied:['蓝牙未授权','请允许蓝牙访问','蓝牙用于确认您在门口。也可以联系店主协助进店。',[['guest','重新验证']]],
+ expired:['验证已失效','请重新验证距离','刚才的门口验证已过期。请留在门口再试一次。',[['guest','重新验证']]],
+ refused:['本次未获授权','暂时无法自助进店','请联系店主核对进店申请。',[['scan','返回身份选择']]],
+ offline:['设备暂不可用','暂时无法自助进店','店内网关离线，请联系店主或稍后重试。',[['guest','重新验证']]]
+};
+let storage;
+try { storage = window.sessionStorage; }
+catch { storage = { getItem() { throw new Error('storage disabled'); } }; }
+const demo = createGuestDemo({storage});
+let last = '';
+let offset = 0;
+try { offset = Number(storage.getItem('guest-demo-clock') || 0); } catch { /* policy stays closed */ }
+const now = () => Date.now() + offset;
+function waitText(seconds) {
+ const minutes = Math.floor(seconds / 60);
+ const rest = seconds % 60;
+ return '还需等待 ' + [minutes && minutes+' 分钟', rest && rest+' 秒'].filter(Boolean).join(' ');
+}
+function tick(s) {
+ const time = s.screen==='limited' ? (s.seconds ? waitText(s.seconds) : '可重新验证') :
+   s.seconds ? '门口验证剩余 '+s.seconds+' 秒' : '本机模拟 · 第 '+s.visit+' 次';
+ if ($('clock').textContent!==time) $('clock').textContent=time;
+ if(s.screen!=='limited') return;
+ const reason = s.limitCause==='personal'
+   ? '您在过去 5 分钟内已开门 6 次，达到次数上限。'
+   : '刚有其他顾客开门。不同顾客开门需间隔 5 秒。';
+ const explanation = s.seconds ? reason : '等待已结束，请重新验证后手动开门。';
+ for(const el of [$('copy'),$('limitReason')]){
+   if(el.textContent!==explanation) el.textContent=explanation;
+ }
+ if($('limitWait').textContent!==time) $('limitWait').textContent=time;
+ const heading = s.seconds?'请稍后再开门':'可以重新验证了';
+ for(const el of [$('limitTitle'),$('title')]){
+   if(el.textContent!==heading) el.textContent=heading;
+ }
+ $('actions').querySelector('button').disabled=s.seconds>0;
+}
+function render(s){
+ const key = s.screen==='away' && s.near==='denied' ? 'denied' : s.screen;
+ const token = key+'-'+s.visit;
+ const enteringLimit = key==='limited' && token!==last;
+ if(token!==last){
+   last=token;
+   const [step,title,copy,buttons]=choices[key];
+   $('step').textContent=step;
+   $('title').textContent=title;
+   $('copy').textContent=copy;
+   $('actions').replaceChildren(...buttons.map(([action,label])=>{
+     const b=document.createElement('button');
+     b.dataset.act=action;
+     b.dataset.visit=s.visit;
+     b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24">'+(icons[action]||icons.enter)+'</svg>';
+     b.append(label);
+     return b;
+   }));
+ }
+ tick(s);
+ if(enteringLimit && s.seconds>0) $('limitDialog').showModal();
+ else if(key!=='limited' && $('limitDialog').open) $('limitDialog').close();
+ $('approval').hidden=key!=='waiting';
+ const person='顾客 '+s.id.slice(1);
+ $('applicant').textContent=person+' 正在申请进店';
+ for(const b of $('approval').querySelectorAll('button')) b.dataset.visit=s.visit;
+ $('members').querySelectorAll('button').forEach((b,i)=>{
+   b.setAttribute('aria-pressed',String(b.dataset.act===s.id));
+   b.querySelector('small').textContent=({new:'未授权',granted:'已授权',blocked:'黑名单'})[s.members[i]];
+   b.classList.toggle('blocked',s.members[i]==='blocked');
+ });
+ $('identity').textContent=person;
+ $('revoke').hidden=!s.approved;
+ $('block').textContent=s.blocked?'移出黑名单':'加入黑名单';
+ $('block').dataset.act=s.blocked?'unblock':'block';
+ $('service').textContent=({enabled:'顾客入口开放中 · 仅演练',paused:'已停用 · 所有临时验证失效，保留骑手指引',fault:'状态不可用，已停止放行。请检查浏览器存储。'})[s.mode];
+ $('service').classList.toggle('alert',!s.enabled);
+ $('toggle').textContent=s.enabled?'紧急停用':'恢复顾客入口';
+ $('toggle').dataset.act=s.enabled?'pause':'resume';
+ $('toggle').disabled=s.mode==='fault';
+ document.querySelector('[data-act="reset"]').disabled=!s.enabled;
+ $('proximity').value=s.near;
+ $('network').value=s.online?'online':'offline';
+ $('notice').textContent=s.events.length?guestNotice(s.events[0]):'申请、授权和模拟开门后，这里会显示店主私聊内容。';
+ $('history').hidden=!s.events.length;
+ $('records').replaceChildren(...s.events.map(e=>{
+   const li=document.createElement('li');
+   li.textContent=guestNotice(e).split('\n').slice(1).join(' · ');
+   return li;
+ }));
+ $('guide').textContent=({
+   waiting:'同意或拒绝这位顾客。试试在审批前紧急停用。',
+   ready:'可点击模拟开门。也可以撤销授权或加入黑名单，检查开门按钮是否消失。',
+   done:'可立即模拟再次到店。5 分钟内第 7 次尝试会弹出等待提示。',
+   limited:'等待结束后需要重新验证，不会自动开门。',
+   rider:'这里只做指路，不读取或转发骑手二维码。',
+   paused:'恢复后必须重新扫码验证，原申请不会继续。',
+   contact:'点击“模拟已联系店主”，再到店主操作台处理申请。'
+ })[key] || '选“我是顾客”体验授权。换另一位顾客，可检查权限是否相互独立。';
+}
+const confirms = {
+ resume:'恢复顾客入口？原申请不会继续，需重新验证。',
+ reset:'清空三位模拟顾客的授权、黑名单、限频和本轮记录？',
+ unblock:'移出黑名单后仍需重新申请，确定移出？'
+};
+document.addEventListener('click',event=>{
+ const b=event.target.closest('button[data-act]');
+ if(!b) return;
+ const action=b.dataset.act;
+ if(confirms[action] && !window.confirm(confirms[action])) return;
+ if(['skip30','skip300','reset'].includes(action)){
+   offset=action==='reset'?0:offset+(action==='skip30'?30000:300000);
+   try { storage.setItem('guest-demo-clock',String(offset)); } catch {}
+   if(action!=='reset'){render(demo.view(now()));return;}
+ }
+ render(demo.act(action,now(),b.dataset.visit?Number(b.dataset.visit):undefined));
+});
+for(const id of ['network','proximity']) $(id).onchange=e=>render(demo.act(e.target.value,now()));
+render(demo.view(now()));
+setInterval(()=>{
+ const s=demo.view(now());
+ if(s.screen==='expired' && last!=='expired-'+s.visit) render(s);
+ else tick(s);
+},400);
+</script>
+</body>
+</html>

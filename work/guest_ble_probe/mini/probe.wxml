@@ -1,0 +1,33 @@
+<view class="hero">
+  <view class="badge">店主自测 · 不连接门锁</view>
+  <view class="headline">门口和远处，<view>信号差多少？</view></view>
+  <view class="bars"><view/><view/><view/><view/></view>
+</view>
+<view class="panel">
+  <block wx:if="{{!configured}}">
+    <view class="label">设置要找的门锁</view>
+    <view class="sub">安卓优先填 MAC/ID 斜杠左边的地址。也可试完整锁编号，部分手机可能看不到。不要输任何密码。</view>
+    <input password maxlength="40" placeholder="锁的蓝牙 MAC 或完整锁编号" bindinput="input" bindconfirm="confirm" />
+    <button bindtap="confirm">确认目标</button>
+  </block>
+  <block wx:else>
+    <view class="label">你现在站在哪里？</view>
+    <view class="switch">
+      <button class="{{spot==='door'?'active':''}}" data-spot="door" bindtap="select" disabled="{{busy}}">门外把手旁</button>
+      <button class="{{spot==='far'?'active':''}}" data-spot="far" bindtap="select" disabled="{{busy}}">门外约 5 米</button>
+    </view>
+    <button wx:if="{{busy}}" bindtap="stop" class="stop">停止本轮采样</button>
+    <button wx:else bindtap="start" disabled="{{(spot==='door'?door.length:far.length)>=3}}">开始采样 · 8 秒</button>
+  </block>
+  <view class="status">{{status}}</view>
+</view>
+<view class="summary" wx:if="{{configured}}">
+  <view class="label">信号记录 <text>中位数 / 范围 · dBm</text></view>
+  <view class="line" wx:for="{{[door,far]}}" wx:for-item="group" wx:for-index="i" wx:key="index">
+    <view class="spot">{{i===0?'门口':'远处'}} · {{group.length}}/3</view>
+    <view class="value" wx:for="{{group}}" wx:key="index">{{item.median}}　/　{{item.low}} 至 {{item.high}}</view>
+  </view>
+  <view class="report">{{report}}</view>
+  <button class="reset" bindtap="reset" disabled="{{busy}}">清空并更换目标</button>
+</view>
+<view class="foot">只搜索指定目标的广播，不上传数据，不开门。<view>切走中断采样，退出页面清空记录。</view></view>
