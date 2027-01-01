@@ -1,9 +1,7 @@
 ﻿# Independent local pilot: submit only after checking the box.
 $ErrorActionPreference='Stop'
 if(-not [Console]::IsInputRedirected -or -not [Console]::IsOutputRedirected){exit 1}
-$mode=[Console]::ReadLine()
-$recover=$mode -ceq 'PILOT_RECONNECT_V2'
-if(-not $recover -and $mode -cne 'PILOT_LOCAL_ONLY'){exit 1}
+if([Console]::ReadLine() -cne 'PILOT_V5_LOCAL_ONLY'){exit 1}
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName System.Windows.Forms
 [Windows.Forms.Application]::EnableVisualStyles()
@@ -41,7 +39,7 @@ function Show-Timed($form,$ms){
     $timer.Start()
     try {return $form.ShowDialog()} finally {$timer.Dispose()}
 }
-$form=New-Panel '宠速星 | 店主现场 · 限时实锁测试' 530
+$form=New-Panel '宠速星 | 店主现场 · 第五场实锁测试' 530
 Add-Text $form '仅限现场验收，禁止离店使用。此窗口不会直接开锁。' 22 17
 Add-Text $form '输入仅用于本机向通通锁官方验证，不存盘。请勿在聊天窗口发送。' 22 45
 $titles=@('应用 Client ID','应用 Client Secret','通通锁 App 账号','通通锁 App 登录密码','锁 ID（仅数字）')
@@ -57,11 +55,7 @@ $fields=foreach($i in 0..4){
     $box
 }
 Add-Text $form '锁 ID：通通锁 → 设置 → 基本信息 → MAC/ID 斜杠后的数字。' 22 327
-if($recover){
-    Add-Text $form '接回原场，16:14:55 截止。仍需店主微信当面核对、顾客手动点击。' 22 357
-}else{
-    Add-Text $form '核验通过后 60 分钟内由店主微信现场确认，测试顾客手动点击，最多一次。' 22 357
-}
+Add-Text $form '优化版 · 核验后 60 分钟内仍须店主当面核对、测试顾客手动确认。' 22 357
 $present=[Windows.Forms.CheckBox]::new()
 $present.Text='我在本店门旁，确认安全并允许本场最多一次真实开锁。'
 $present.Location=[Drawing.Point]::new(22,398)

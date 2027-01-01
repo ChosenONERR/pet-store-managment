@@ -12,7 +12,7 @@ import {createOwnerNotifier} from './guest_entry_lark.mjs';
 import {initialPilot,pilotConfig,createPilot,pilotInspection} from './guest_entry_pilot.mjs';
 import {connectPilotStore} from './guest_entry_runtime/pilot_store.mjs';
 
-const table='guest_pilot_state_v1',id='attended_v2';
+const table='guest_pilot_state_v1',id='attended_v5';
 const hash=(s,alg='sha256')=>createHash(alg).update(s).digest('hex');
 function check(v){if(!v)throw Error('pilot stopped')}
 
@@ -31,22 +31,14 @@ export function unusedPilotFilter(old) {
   return {_id:id,start:0,rev:0,binding:old.binding};
 }
 
-// This permit covers only the interrupted, still-paused 1 January session.
-const originalStart=1798787695672;
-export function verifyPausedPilot(row,now,expectedBinding) {
-  check(row.start===originalStart&&Number.isSafeInteger(now)&&now>=originalStart&&
-    now<originalStart+3600000&&/^[a-f0-9]{64}$/.test(row.binding)&&row.binding===expectedBinding);
-  checkEmpty(row);
-}
-
-export async function pilotHost(shelf,recover=false) {
+export async function pilotHost(shelf) {
   const {storeCloud}=await import(pathToFileURL(resolve(shelf,'storefront/v2/checkout_p5_store_db.mjs')));
   const {pair,api,cli}=await storeCloud();
   const binding={appid:pair.appid,env:pair.env,owner:pair.owner,testerBatch:pair.identityBatch,testers:[pair.guest]};
   const owner=JSON.parse(await readFile(new URL('../agent/state/lark_user_identity.json',import.meta.url)));
   const store=await connectPilotStore(pair.env,shelf);
-  async function read() {
-    const row=await store.read();
+  async function read(options) {
+    const row=await store.read(options);
     const c=pilotConfig(binding,row.start,3600000);
     check(Number.isSafeInteger(row.rev)&&row.rev>=0&&row.binding===hash(JSON.stringify(
       [id,c.env,c.appid,c.owner,c.testerBatch,c.testers,c.target,c.start,c.end,row.rev,row.payload])));
@@ -63,20 +55,19 @@ export async function pilotHost(shelf,recover=false) {
   check(normalize(fn.CodeInfo)===normalize(await readFile(new URL('./guest_entry_pilot_cloud.js',import.meta.url),'utf8')));
   check(profile.ok!==false&&profile.identities?.bot&&profile.appId===owner.app_id&&
     owner.open_id&&profile.identities.user?.openId===owner.open_id);
-  if(recover)verifyPausedPilot(old,Date.now(),old.binding);
-  const filter=recover?null:unusedPilotFilter(old);
+  const filter=unusedPilotFilter(old);
   const {deliver}=createOwnerNotifier({enabled:true,owner:async()=>owner});
-  return {read,save:store.save,binding,deliver,filter,initialBinding:old.binding};
+  return {read,save:store.save,binding,deliver,filter};
 }
 
 // No persistent credential channel: redirected form input only, no command-line secrets.
-async function form(recover) {
+async function form() {
   const child=spawn('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
     ['-NoProfile','-NonInteractive','-STA','-File',fileURLToPath(new URL('./guest_entry_pilot_input.ps1',import.meta.url))],
     {stdio:['pipe','pipe','ignore'],windowsHide:false});
   child.stdin.on('error',()=>{});
   child.on('error',()=>{});
-  child.stdin.end(recover?'PILOT_RECONNECT_V2\n':'PILOT_LOCAL_ONLY\n');
+  child.stdin.end('PILOT_V5_LOCAL_ONLY\n');
   return readPilotForm(createInterface({input:child.stdout,crlfDelay:Infinity}));
 }
 
@@ -124,38 +115,32 @@ export async function credentials(pin,values,read=platform) {
 // This is intentionally not a CLI. A new on-site permit AND local manual consent are required.
 export async function runOnSite({shelf,pin,expires,permission,recover=false}={}) {
   check(process.platform==='win32'&&process.env.NODE_TLS_REJECT_UNAUTHORIZED!=='0'&&
-    typeof recover==='boolean'&&permission===(recover?'ATTENDED_RECONNECT_V2':'ATTENDED_PILOT_ONCE')&&Number.isSafeInteger(expires)&&
+    recover===false&&permission==='ATTENDED_PILOT_V5_ONCE'&&Number.isSafeInteger(expires)&&
     expires>Date.now()&&expires-Date.now()<=900000&&/^[a-f0-9]{64}$/.test(pin));
   const guard=createServer(socket=>socket.destroy());
   await new Promise((resolve,reject)=>{
     guard.once('error',reject);
-    guard.listen('\\\\.\\pipe\\petstar-attended-v2',resolve);
+    guard.listen('\\\\.\\pipe\\petstar-attended-v5',resolve);
   });
-  try {return await attend(shelf,pin,expires,recover)}
+  try {return await attend(shelf,pin,expires)}
   finally {guard.close()}
 }
 
-async function attend(shelf,pin,expires,recover) {
-  const {read,save,binding,deliver,filter,initialBinding}=await pilotHost(shelf,recover);
-  if(recover)expires=Math.min(expires,originalStart+3600000);
+async function attend(shelf,pin,expires) {
+  const {read,save,binding,deliver,filter}=await pilotHost(shelf);
   check(Date.now()<expires);
-  const values=await form(recover);
+  const values=await form();
   check(Date.now()<expires);
   const inspect=await credentials(pin,values);
   check(Date.now()<expires);
-  const config=pilotConfig(binding,recover?originalStart:Date.now(),3600000);
-  if(recover) {
-    const row=await read();
-    verifyPausedPilot(row,Date.now(),initialBinding);
-    check(Date.now()<expires);
-  } else {
-    const {_id,...data}=initialPilot(config);
-    check(await save(filter,{...data,start:config.start}));
-  }
+  const config=pilotConfig(binding,Date.now(),3600000);
+  const {_id,...data}=initialPilot(config);
+  check(await save(filter,{...data,start:config.start}));
   let cursor=1;
   console.log('本机已就绪。请店主在现场测试页手动开启。');
   while(Date.now()<config.end) {
-    const row=await read();
+    const row=await read({poll:true});
+    if(Date.now()>=config.end)break;
     check(row.start===config.start);
     const state=JSON.parse(row.payload);
     const pending=state.snapshot.history.filter(e=>e.revision>cursor).reverse();

@@ -13,9 +13,9 @@ exports.main=async(input,context)=>{
       ['unlock','refreshSignal','signalReady'].includes(input?.action)?'status':input?.action;
     const caller=authorize({...input,action},context,api,binding);
     if(!caller.event)return {pilot:true,...caller};
-    if(input.action==='simulate'||input.pilotVersion!==2)return deny;
+    if(input.action==='simulate'||input.pilotVersion!==6)return deny;
     const {data:[row]}=await api.database().collection('guest_pilot_state_v1')
-      .where({_id:'attended_v2'}).get();
+      .where({_id:'attended_v5'}).get();
     if(!Number.isSafeInteger(row?.start)||row.start<=0)return {pilot:true,stage:'paused'};
     const {createPilot,pilotConfig}=await import('./guest_entry_pilot.mjs');
     const config=pilotConfig(binding,row.start,3600000);

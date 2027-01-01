@@ -155,7 +155,9 @@ function createTrial({ cloud, config, createGuestPolicy, guestNotice, now = Date
         : { stage: 'denied' };
     }
     if (action === 'mine') {
-      if (visit?.stage === 'ready' && event.ticket === ticket(visit)) {
+      if (visit?.stage === 'ready' && (event.ticket === ticket(visit) ||
+          (pilotTiming?.resumeGuest && !event.ticket && policy.status(id) === 'granted'))) {
+        if (pilotTiming?.resumeGuest) visit.requireSignal = true;
         return { stage:'ready', id, ticket:ticket(visit), remaining:expires(visit)-time };
       }
       if (visit?.stage === 'refused') return { stage:'refused', id };

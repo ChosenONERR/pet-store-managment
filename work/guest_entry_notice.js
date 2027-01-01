@@ -1,6 +1,7 @@
 'use strict';
 
 const noSendReasons = {
+  clock:'现场电脑与云端时间未对齐',
   timeout:'开锁请求已超时', precheck:'门锁或网关核验未通过',
   changed:'本次授权或测试状态已变化', read:'未能复核最新授权状态', guard:'现场安全检查未通过'
 };

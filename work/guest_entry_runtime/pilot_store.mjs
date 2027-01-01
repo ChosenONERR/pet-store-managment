@@ -1,6 +1,7 @@
 // Local attended host only. Reuse the CLI's CloudBase backend without spawning
-// a CLI per operation. Never cache a document or retry a failed command.
-const table='guest_pilot_state_v1',id='attended_v2';
+// a CLI per operation. Only the idle poll can repeat a failed network read.
+import {setTimeout as delay} from 'node:timers/promises';
+const table='guest_pilot_state_v1',id='attended_v5';
 const valid=n=>Number.isSafeInteger(n)&&n>=0;
 function num(value) {
   const v=value?.$numberLong??value?.$numberInt??value?.$numberDouble??value;
@@ -10,11 +11,20 @@ function num(value) {
 function check(ok){if(!ok)throw Error('pilot database check failed')}
 
 export function pilotDocument(database) {
-  async function execute(CommandType,command) {
+  async function execute(CommandType,command,poll=false) {
+    const params={MgoCommands:[{TableName:table,CommandType,Command:JSON.stringify(command)}]};
+    let response;
+    for(let attempt=0;;attempt++) {
+      try {response=await database.runCommands(params);break}
+      catch(error) {
+        if(!poll||CommandType!=='QUERY'||attempt>=2||
+            /auth|credential|permission|signature|denied|invalid|expired/i.test(String(error?.code)))
+          throw Error('pilot database operation unconfirmed');
+        await delay(attempt===0?200:600);
+      }
+    }
     try {
-      const {Data}=await database.runCommands({MgoCommands:[
-        {TableName:table,CommandType,Command:JSON.stringify(command)}
-      ]});
+      const {Data}=response;
       check(Array.isArray(Data)&&Data.length===1);
       const rows=JSON.parse(Data[0]);
       check(Array.isArray(rows)&&rows.length===1);
@@ -22,8 +32,8 @@ export function pilotDocument(database) {
     } catch {throw Error('pilot database operation unconfirmed')}
   }
   return {
-    async read() {
-      const row=await execute('QUERY',{find:table,filter:{_id:id},limit:1});
+    async read({poll=false}={}) {
+      const row=await execute('QUERY',{find:table,filter:{_id:id},limit:1},poll===true);
       check(row?._id===id&&row.start!=null&&row.rev!=null&&valid(num(row.start))&&valid(num(row.rev)));
       return {...row,start:num(row.start),rev:num(row.rev)};
     },

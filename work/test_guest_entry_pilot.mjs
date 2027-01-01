@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 import {createPilot,initialPilot,pilotInspection} from './guest_entry_pilot.mjs';
 import {composePilot} from './guest_entry_pilot_page.mjs';
-import {credentials,readPilotForm,runOnSite,unusedPilotFilter,verifyPausedPilot} from './guest_entry_pilot_host.mjs';
+import {credentials,readPilotForm,runOnSite,unusedPilotFilter} from './guest_entry_pilot_host.mjs';
 import {pilotConfig} from './guest_entry_pilot.mjs';
 import {Readable} from 'node:stream';
 import {createInterface} from 'node:readline';
@@ -23,7 +23,7 @@ test('离线组装：云端仅能登记请求，不含设备发令路径；通�
 });
 
 test('复用数据库客户端但不复用旧数据，只允许单场条件更新，写入超时不重试',async()=>{
-  const table='guest_pilot_state_v1',id='attended_v2';
+  const table='guest_pilot_state_v1',id='attended_v5';
   const start=1800000000000,initial={_id:id,rev:2,start};
   const data={rev:3,payload:'{}',binding:'a'.repeat(64)};
   let row={...initial},writes=0,reads=0;
@@ -59,6 +59,31 @@ test('复用数据库客户端但不复用旧数据，只允许单场条件更�
   }
 });
 
+test('仅轮询网络异常可额外读两次，预留后复核、异常结构及权限问题一次即停',async()=>{
+  let calls=0,mode='timeout';
+  const store=pilotDocument({async runCommands({MgoCommands:[item]}){
+    calls++;
+    assert.equal(item.CommandType,'QUERY');
+    if(mode==='auth')throw Object.assign(Error(),{code:'PermissionDenied'});
+    if(mode==='malformed')return {Data:['[]']};
+    if(mode==='timeout'||calls===1)throw Error('offline');
+    return {Data:[JSON.stringify([{_id:'attended_v5',start:1,rev:4}])]};
+  }});
+  await assert.rejects(store.read({poll:true}));
+  assert.equal(calls,3);
+  calls=0;
+  await assert.rejects(store.read());
+  assert.equal(calls,1);
+  for(mode of ['auth','malformed']){
+    calls=0;
+    await assert.rejects(store.read({poll:true}));
+    assert.equal(calls,1);
+  }
+  mode='recover';calls=0;
+  assert.equal((await store.read({poll:true})).rev,4);
+  assert.equal(calls,2);
+});
+
 test('本机表单先就绪再交付五项，取消、缺少就绪信号、重复信号均拒绝',async()=>{
   const values=['demo','fake','tester','fixture','12'];
   const line=JSON.stringify(values);
@@ -85,7 +110,7 @@ test('本机无现场授权不可启动，合成登录只核验锁态，错误�
   assert.equal((await inspect()).locked,true);
 });
 
-test('仅可从未使用的 v2 零起点开场，不复用原记录或已启动场次',()=>{
+test('仅可从未使用的 v5 零起点开场，不复用原记录或已启动场次',()=>{
   const {config}=setup().deps;
   const start=0;
   const old=pilotConfig(config,start,3600000);
@@ -98,26 +123,16 @@ test('仅可从未使用的 v2 零起点开场，不复用原记录或已启动�
   assert.throws(()=>pilotConfig(config,start,3600001));
 });
 
-test('接回原场仅限同一起点、未操作、前后绑定相同，不续期也不能再次开场',()=>{
-  const start=Date.parse('2027-01-01T15:14:55.672+08:00');
-  const config=pilotConfig(setup().deps.config,start,3600000);
-  const row={...initialPilot(config),start};
-  const original=structuredClone(row);
-  verifyPausedPilot(row,start+1,row.binding);
-  verifyPausedPilot(row,config.end-1,row.binding);
-  assert.deepEqual(row,original);
-  assert.throws(()=>unusedPilotFilter(row));
-  for(const now of [start-1,config.end,config.end+1,NaN])
-    assert.throws(()=>verifyPausedPilot(row,now,row.binding));
-  for(const change of [{start:0},{start:start-1},{rev:1},{_id:'attended_v1'},{binding:'a'.repeat(64)}])
-    assert.throws(()=>verifyPausedPilot({...row,...change},start,row.binding));
-  for(const mutate of [s=>s.snapshot.policy.enabled=true,s=>s.snapshot.users.push(['g1',{}]),
-    s=>s.snapshot.history.push({}),s=>s.arm={},s=>s.receipt={status:'queued'},
-    s=>s.receipt={status:'reserved'},s=>s.snapshot.policy.members.g1='granted']){
-    const state=JSON.parse(row.payload);
-    mutate(state);
-    assert.throws(()=>verifyPausedPilot({...row,payload:JSON.stringify(state)},start,row.binding));
+test('第五场拒绝前四场记录与已消耗的恢复入口，旧手机协议不能使用',async()=>{
+  const config=pilotConfig(setup().deps.config,0,3600000);
+  for(const _id of ['attended_v1','attended_v2','attended_v3','attended_v4']){
+    assert.throws(()=>unusedPilotFilter({...initialPilot(config),start:0,_id}));
   }
+  await assert.rejects(runOnSite({recover:true,permission:'ATTENDED_RECONNECT_V2'}));
+  const src=await readFile(new URL('./guest_entry_pilot_cloud.js',import.meta.url),'utf8');
+  assert.match(src,/input.pilotVersion!==6/);
+  assert.match(src,/attended_v5/);
+  assert.doesNotMatch(src,/attended_v[1234]/);
 });
 
 test('新场次第 59 分钟仍可核对，第 60 分钟到点拒发',async()=>{
@@ -139,7 +154,7 @@ function setup(duration=900000){
   const collection=name=>{
     assert.equal(name,'guest_pilot_state_v1');
     return {where(q){
-      assert.equal(q._id,'attended_v2');
+      assert.equal(q._id,'attended_v5');
       return {
         async get(){
           if(state.failReadOnce){state.failReadOnce=false;throw Error('fixture')}
@@ -188,6 +203,98 @@ function setup(duration=900000){
   state.worker=()=>createPilot({...deps,relay:false,worker:true,cloud:{database:()=>({collection})}})();
   return Object.assign(state,{call,guest,board,admin,approve,ready,deps,device});
 }
+
+test('顾客切换微信等店主核对，回来重新测信号，必须再次手动确认',async()=>{
+  const src=await bundle(),s=setup();
+  const {ticket}=await s.approve();
+  const g=phone(src,s,'visitor').page,o=phone(src,s,'owner').page;
+  await g.send('status',{ticket});
+  for(let i=0;i<20;i++){
+    s.advance(3000);
+    await o.send('dashboard',{},true);
+    assert.ok(o.data.members[0].armRequest);
+    await g.send('status',{ticket});
+    assert.equal(g.data.stage,'onsite');
+  }
+  g.onHide();
+  await flush();
+  await o.send('dashboard');
+  assert.equal(o.data.members[0].state,'granted');
+  assert.ok(o.data.members[0].armRequest);
+  assert.equal((await s.admin('arm')).armed,true);
+  g.targetInput({detail:{value:'fixture'}});
+  g.onShow();
+  await flush();
+  assert.equal(g.data.stage,'ready');
+  await g.unlockOnce();
+  assert.equal(g.data.stage,'rescan');
+  await flush();await flush();
+  assert.equal(g.data.stage,'ready');
+  assert.equal(s.calls,0);
+});
+
+test('同一测试账号重启后不带旧票据，重新输入目标并复测，手动确认前无开锁',async()=>{
+  const src=await bundle(),s=setup();
+  const original=await s.ready();
+  assert.equal((await s.call('other',{action:'mine'})).stage,'denied');
+  const guest=phone(src,s,'visitor'),g=guest.page;
+  await g.guest();
+  assert.equal(g.data.stage,'ready');
+  assert.equal(g.data.needsScan,true);
+  assert.equal(g.data.configured,false);
+  assert.equal(g.ticket,original.ticket);
+  await g.unlockOnce();
+  assert.match(g.data.hint,/目标/);
+  g.targetInput({detail:{value:'fixture'}});
+  await g.unlockOnce();
+  assert.equal(g.data.stage,'rescan');
+  await flush();await flush();
+  assert.equal(s.calls,0);
+  await guest.click(true);
+  assert.equal(s.calls,1);
+});
+
+test('返回时旧挑战失效，不延长期限，其他人、撤权及已提交不能重新恢复',async()=>{
+  const s=setup(),args=await s.ready();
+  const {challenge}=await s.guest('refreshSignal',args);
+  s.advance(3500);
+  const resumed=await s.guest('mine');
+  assert.equal(resumed.signalRemaining,0);
+  assert.equal(resumed.remaining,296500);
+  assert.equal((await s.guest('signalReady',{...args,challenge,observed:true})).stage,'expired');
+  assert.equal((await s.guest('unlock',args)).stage,'rescan');
+  assert.equal(s.calls,0);
+  await s.admin('revoke');
+  assert.equal((await s.guest('mine')).stage,'guest');
+  const next=setup();
+  await next.ready();
+  next.advance(300000);
+  assert.equal((await next.guest('mine')).stage,'recheck');
+  const finished=setup();
+  finished.row.start=finished.deps.config.start;
+  finished.deps.relay=true;
+  await finished.guest('unlock',await finished.ready());
+  assert.equal((await finished.guest('mine')).stage,'finished');
+});
+
+test('第五场从顾客确认入队计时，平台响应不计入飞书通知时间',async()=>{
+  const s=setup();
+  s.row.start=s.deps.config.start;
+  s.deps.relay=true;
+  const args=await s.ready();
+  assert.equal((await s.guest('unlock',args)).stage,'pending');
+  s.advance(100);
+  s.deps.inspect=async()=>{s.advance(800);return s.device};
+  s.onSave=()=>s.advance(120);
+  s.deps.request=async()=>{s.calls++;s.advance(480);return {status:200,json:async()=>({errcode:0})}};
+  s.deps.notify=async()=>{s.advance(1500);return {status:'sent'}};
+  const result=await s.worker();
+  assert.equal(result.stage,'unlocked');
+  assert.equal(s.calls,1);
+  assert.equal(result.timings.dispatchMs,1020);
+  assert.equal(result.timings.responseMs,1500);
+  assert.equal((await s.worker()).stage,'inactive');
+});
 
 test('独立云端只登记一次，现场双实例抢占且只有原顾客可查看回执',async()=>{
   const s=setup();
@@ -396,7 +503,7 @@ function phone(src,s,user,scanResult={median:-65}){
     let page,modal;
     const wx={showModal:m=>modal=m,cloud:{init(){},async callFunction({name,data}){
       assert.equal(name,'guest_pilot');
-      assert.equal(data.pilotVersion,2);
+      assert.equal(data.pilotVersion,6);
       assert.doesNotMatch(JSON.stringify(data),/sampleMs|setupMs|scanTiming|scanNetwork|median/);
       return {result:await s.call(user,data)};
     }}};
@@ -507,6 +614,50 @@ test('复查中切走，迟到的采样结果不能确认；已提交后返回�
     await flush();
     assert.equal(g.data.stage,submitted?'unlocked':'recheck');
     assert.equal(s.calls,submitted?1:0);
+  }
+});
+
+test('未发令提示在飞书等待期只刷新回执，发送完成后不再误报失败',async()=>{
+  const s=setup();
+  s.row.start=s.deps.config.start;
+  s.deps.relay=true;
+  const {ticket}=await s.guest('unlock',await s.ready());
+  s.deps.inspect=async()=>null;
+  let during;
+  s.deps.notify=async()=>{during=await s.guest('status',{ticket});return {status:'sent'}};
+  await s.worker();
+  assert.equal(during.stage,'not_sent');
+  assert.equal(during.noticePending,true);
+  assert.equal(during.noticeFailed,undefined);
+  assert.equal(during.ticket,ticket);
+  const result=await s.guest('status',{ticket});
+  assert.equal(result.noticePending,undefined);
+  assert.equal(result.noticeFailed,false);
+  assert.equal(s.calls,0);
+});
+
+test('云端提交时间领先本机 87 毫秒，先等到原起点，异常偏差或超时不发令',async()=>{
+  for(const mode of ['normal','large','timeout','stalled','revoked']){
+    const s=setup();
+    s.row.start=s.deps.config.start;
+    s.deps.relay=true;
+    const args=await s.ready();
+    await s.guest('unlock',args);
+    s.advance(mode==='large'?-2000:-87);
+    let waits=0;
+    s.deps.waitForClock=async ms=>{
+      waits++;
+      assert.ok(ms>=87&&ms<=120);
+      if(mode!=='stalled')s.advance(mode==='timeout'?15100:ms);
+      if(mode==='revoked')await s.admin('revoke');
+    };
+    const result=await s.worker();
+    assert.equal(result.stage,mode==='normal'?'unlocked':'not_sent');
+    assert.equal(waits,mode==='large'?0:1);
+    assert.equal(s.calls,mode==='normal'?1:0);
+    if(mode==='large'||mode==='stalled')assert.equal(result.reason,'clock');
+    if(mode==='timeout')assert.equal(result.reason,'timeout');
+    assert.equal((await s.worker()).stage,'inactive');
   }
 });
 

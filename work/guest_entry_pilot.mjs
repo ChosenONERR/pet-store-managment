@@ -5,7 +5,7 @@ import policy from './guest_entry_policy.js';
 import notice from './guest_entry_notice.js';
 
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const key='attended_v2';
+const key='attended_v5';
 const rejected={stage:'denied',code:'SYSTEM'};
 const scanMs=3000, signalMs=12000, actionMs=300000, executionMs=15000;
 const deadline=arm=>arm.time+actionMs;
@@ -60,6 +60,7 @@ export function pilotConfig(binding,start,duration=900000) {
 }
 
 export function createPilot({enabled=false,config,cloud,inspect,notify,request,now=Date.now,
+    waitForClock=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
     relay=false,worker=false,devicePin=config?.target}) {
   const live=()=>enabled===true && fresh(now(),config.start,config.end);
   const deps=relay===true&&!worker || [inspect,notify,request].every(fn=>typeof fn==='function');
@@ -105,12 +106,14 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
           return {stage:'finished'};
         if(['reserved','queued'].includes(r.status))
           return time<r.until+10000?{stage:'pending',ticket:caller.event.ticket}:{stage:'uncertain'};
+        if(r.status==='not_sent'&&r.notification==='pending'&&time<r.until+15000)
+          return {stage:r.status,reason:notice.noSendReason(r.reason),noticePending:true,ticket:caller.event.ticket};
         return {stage:r.status,reason:r.status==='not_sent'?notice.noSendReason(r.reason):'',
           noticeFailed:r.notification!=='sent'};
       }
       const before=JSON.stringify(state);
       const prior=state.snapshot.policy.revision;
-      const pilotTiming={scanMs,readyUntil:v=>{
+      const pilotTiming={scanMs,resumeGuest:true,readyUntil:v=>{
         if(state.receipt?.status==='queued')return state.receipt.until;
         return state.arm?.visit===v.number?deadline(state.arm):(v.approvedAt??v.since)+actionMs;
       }};
@@ -122,6 +125,7 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
       const ready=visit?.stage==='ready' && snapshot.policy.enabled &&
         snapshot.policy.members.g1==='granted' && (!state.receipt||state.receipt.status==='queued');
       if(!ready || state.arm && state.arm.visit!==visit.number)state.arm=null;
+      if(ready&&state.arm&&caller.event.action==='mine')delete state.arm.check;
       if(!state.receipt && state.arm && !fresh(time,state.arm.time,deadline(state.arm))) {
         state.arm=null;
         snapshot.users[0][1].visit=null;
@@ -142,8 +146,9 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
           if(!check||input.challenge!==hash(visit.seed+':check:'+check.rev)||input.observed!==true||
              !fresh(time,check.start+scanMs,check.start+15000))return {stage:'expired'};
           delete state.arm.check;
+          delete visit.requireSignal;
           state.arm.signalAt=time;
-        } else if(refresh||state.arm.check||!fresh(time,signal,signal+signalMs)) {
+        } else if(refresh||visit.requireSignal||state.arm.check||!fresh(time,signal,signal+signalMs)) {
           state.arm.check={start:time,rev:rev+1};
           if(!await save(rev,state))continue;
           return {stage:'rescan',ticket:ticket(visit),confirm:input.confirm,
@@ -175,7 +180,7 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
         else {
           result.confirm=hash(visit.seed+":"+state.arm.revision);
           result.remaining=Math.min(config.end,deadline(state.arm))-time;
-          result.signalRemaining=state.arm.check?0:Math.max(0,(state.arm.signalAt??visit.since)+signalMs-time);
+          result.signalRemaining=visit.requireSignal||state.arm.check?0:Math.max(0,(state.arm.signalAt??visit.since)+signalMs-time);
         }
       }
       if(before===JSON.stringify(state))return result;
@@ -207,7 +212,7 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
       if(skipped&&!claimed&&!queued)return {stage:'unavailable'};
       const matches=r=>claimed?r?.claim===reserved&&r.status==='reserved':
         r?.revision===queued&&r.status==='queued';
-      const code=current()?reason:'timeout';
+      const code=now()<submitted?'clock':current()?reason:'timeout';
       for(let i=0;i<4;i++) {
         if(i)latest=await read();
         const receipt=latest.state.receipt;
@@ -228,6 +233,11 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
         return {stage:status,reason:code,noticeFailed:true,timings};
       }
       return {stage:'uncertain'};
+    }
+    // A fast read can reach this host just before its clock reaches the
+    // server's timestamp. Wait once, never move either end of the window.
+    if(worker&&!cancelled&&timings.queueMs<0&&timings.queueMs>=-500){
+      await timed('clockWaitMs',()=>waitForClock(10-timings.queueMs));
     }
     if(cancelled||!current()) {
       reason='changed';
@@ -251,7 +261,11 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
       return latest.rev===reserved && receipt?.status==='reserved' && receipt.claim===reserved &&
         snapshot.policy.enabled && snapshot.policy.members.g1==='granted' && current();
     };
-    const send=attendedTransport({enabled:true,lockId,clientId,accessToken,now,request,active,
+    const send=attendedTransport({enabled:true,lockId,clientId,accessToken,now,active,
+      request:async(...args)=>{
+        timings.dispatchMs=now()-submitted;
+        return request(...args);
+      },
       claim:async()=>{
         if(!current())return null;
         const next=structuredClone(state);
@@ -265,7 +279,10 @@ export function createPilot({enabled=false,config,cloud,inspect,notify,request,n
         return {source:'attended-owner',id:'g1',lockId,approved:true,reserved:true,
           issuedAt:submitted,revision:reserved};
       },
-      report:async event=>({status:await inform(event)?'sent':'failed'})});
+      report:async event=>{
+        timings.responseMs=now()-submitted;
+        return {status:await inform(event)?'sent':'failed'};
+      }});
     const result=await send();
     return result.attempted?finish(result.status,result.notified):finish('not_sent');
   }
