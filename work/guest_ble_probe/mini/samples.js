@@ -39,19 +39,37 @@ function collect(target, start) {
     }
   }
 
-  function summary() {
+  function summary(elapsed = duration) {
     if (mixed) return { error: '同名设备标识不一致，请清空并改用锁的蓝牙 MAC。' }
     if (!id) return { error: '本轮没识别到目标。请检查蓝牙、目标与手机权限；未识别不等于人不在店。' }
     const n = readings.length
     if (n < 5 || readings[n - 1].age - readings[0].age < 3000 ||
-        duration - readings[n - 1].age > 2500) {
+        elapsed - readings[n - 1].age > 2500) {
       return { error: '有效信号太少或有中断，请保持手机位置再测一次。' }
     }
     const r = readings.map(item => item.value).sort((a, b) => a - b)
     return { count: n, low: r[0], high: r[n - 1],
       median: (r[Math.floor((n - 1) / 2)] + r[Math.floor(n / 2)]) / 2 }
   }
-  return { receive, summary }
+  function stable(now) {
+    const elapsed = now - start
+    if (elapsed < 3000 || elapsed >= duration || !readings.length ||
+        readings[readings.length - 1].age !== elapsed) return
+    const result = summary(elapsed)
+    if (result.error || result.low < -80) return
+    // A noisy start must not force eight seconds after a continuous stable run.
+    // Keep the full-round signal floor, target identity and median checks.
+    let low = 0, high = -Infinity
+    for (let i = readings.length - 1; i >= 0; i--) {
+      const { age, value } = readings[i]
+      if (i + 1 < readings.length && readings[i + 1].age - age > 1200) break
+      low = Math.min(low, value)
+      high = Math.max(high, value)
+      if (high - low > 10) break
+      if (readings.length - i >= 5 && elapsed - age >= 3000) return result
+    }
+  }
+  return { receive, summary, stable }
 }
 
 function compare(door, far) {

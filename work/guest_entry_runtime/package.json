@@ -1,0 +1,13 @@
+{
+  "name": "guest-entry-runtime",
+  "private": true,
+  "engines": { "node": ">=24" },
+  "overrides": {
+    "query-string": "10.0.1",
+    "decompress": "npm:@xhmikosr/decompress@11.1.4"
+  },
+  "dependencies": {
+    "@cloudbase/manager-node": "5.10.9",
+    "@cloudbase/toolbox": "0.10.0"
+  }
+}

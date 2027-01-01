@@ -32,13 +32,70 @@ function fixture() {
   }
   const results = []
   return {
-    start: () => scanner.scan(fake, parseTarget(address), result => results.push(result), clock),
+    start: (adaptive=false) => (adaptive?scanner.scanForEntry:scanner.scan)(fake, parseTarget(address), result => results.push(result), clock),
     fake, calls, results,
     listen: () => listener,
     emit(ms, devices) { time = 100 + ms; listener({ devices }) },
     end(delay = 0) { time = task.at + delay; task.fn() }
   }
 }
+
+test('试点区分适配器、扫描和采样失败，不显示原始设备信息', () => {
+  for (const opened of [false,true]) {
+    const f=fixture()
+    f.start(true)
+    if (opened) f.fake.open.success()
+    const step=opened?f.fake.start:f.fake.open
+    step.fail({errCode:10001,errMsg:'location PRIVATE_DEVICE'})
+    assert.match(f.results[0].error,opened?/启动蓝牙扫描失败/:/打开蓝牙失败/)
+    assert.match(f.results[0].error,/10001.*定位/)
+    assert.doesNotMatch(f.results[0].error,/PRIVATE_DEVICE/)
+  }
+  const f=fixture()
+  f.start(true)
+  f.fake.open.success()
+  f.fake.start.success()
+  f.end()
+  assert.match(f.results[0].error,/没识别到目标/)
+})
+
+test('早期波动恢复后连续稳定满 3 秒即可结束，不让第一个读数拖满 8 秒', () => {
+  const f=fixture()
+  f.start(true)
+  f.fake.open.success()
+  f.fake.start.success()
+  f.emit(0,[device(-78)])
+  for (let t=500;t<=3000;t+=500) f.emit(t,[device(-60)])
+  assert.equal(f.results.length,0)
+  f.emit(3500,[device(-60)])
+  assert.equal(f.results.length,1)
+  assert.equal(f.results[0].count,8)
+  assert.deepEqual(f.results[0].timing,{setupMs:0,sampleMs:3500})
+  assert.equal(f.listen(),null)
+})
+
+test('试点采样：稳定目标最快 3 秒，波动目标走完整 8 秒，中断不提前通过', () => {
+  for (const mode of ['stable','weak','noisy','gap']) {
+    const f=fixture()
+    f.start(true)
+    f.fake.open.success()
+    f.fake.start.success()
+    const times=mode==='gap'?[0,300,600,900,3000]:[0,750,1500,2250,3000]
+    for(const ms of times) {
+      assert.equal(f.results.length,0)
+      f.emit(ms,[device(mode==='weak'?-85:mode==='noisy'&&ms===750?-79:-60)])
+    }
+    if(mode==='stable') {
+      assert.equal(f.results[0].count,5)
+      assert.equal(f.listen(),null)
+    } else {
+      assert.equal(f.results.length,0)
+      if(mode!=='gap') f.emit(7000,[device(-70)])
+      f.end()
+      assert.equal(!!f.results[0].error,mode==='gap')
+    }
+  }
+})
 
 test('只接受完整目标；只汇总目标的有效、分散、当轮信号', () => {
   for (const bad of ['', '123', 'AB:CD', '000000000000', 'TEST_']) assert.equal(parseTarget(bad), null)

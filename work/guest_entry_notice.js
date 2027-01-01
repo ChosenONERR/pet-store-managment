@@ -1,5 +1,13 @@
 'use strict';
 
+const noSendReasons = {
+  timeout:'开锁请求已超时', precheck:'门锁或网关核验未通过',
+  changed:'本次授权或测试状态已变化', read:'未能复核最新授权状态', guard:'现场安全检查未通过'
+};
+function noSendReason(code) {
+  return Object.hasOwn(noSendReasons,code) ? noSendReasons[code] : noSendReasons.guard;
+}
+
 // No names, tokens, addresses, QR codes or visitor-supplied text in notifications.
 function guestNotice(event) {
   const labels = {
@@ -9,6 +17,7 @@ function guestNotice(event) {
     resume: '顾客自助入口已恢复，须重新验证', simulated: '模拟开门成功，未操作门锁',
     limited: '5 分钟内已模拟进店 6 次，已限制继续操作',
     failed: '门锁接口返回失败，请核查现场，未自动重试',
+    not_sent: noSendReason(event?.reason) + '，未发送开锁指令，未重试',
     unlocked: '设备回执：已解锁，请留意店内情况', uncertain: '未确认解锁结果，请立即核查，勿重复操作'
   };
   if (typeof event?.kind !== 'string' || !Object.hasOwn(labels, event.kind) ||
@@ -25,4 +34,4 @@ function guestNotice(event) {
   return '宠速星 · 顾客门禁\n' + who + labels[event.kind] + '\n' + when + ' · 事件 ' + event.revision;
 }
 
-if (typeof module !== 'undefined') module.exports = { guestNotice };
+if (typeof module !== 'undefined') module.exports = { guestNotice, noSendReason };

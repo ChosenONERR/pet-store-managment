@@ -8,8 +8,9 @@ function describe(e) {
 }
 
 // One foreground session in a standalone diagnostic. Never connect to a device.
-function scan(wx, target, done, clock = { now: Date.now, setTimeout, clearTimeout }) {
+function scan(wx, target, done, clock = { now: Date.now, setTimeout, clearTimeout }, adaptive = false) {
   const session = ++generation
+  const openedAt = clock.now()
   let samples, started, watchdog
   let closed = false
   let listening = false
@@ -17,9 +18,24 @@ function scan(wx, target, done, clock = { now: Date.now, setTimeout, clearTimeou
   let opened = false
   const found = event => {
     if (closed || !samples || !event) return
-    samples.receive(event.devices, clock.now())
+    const now = clock.now()
+    samples.receive(event.devices, now)
+    if (adaptive) {
+      const result = samples.stable(now)
+      if (result) finish(result)
+    }
   }
-  const fail = e => finish({ error: describe(e) })
+  const fail = e => {
+    if (!adaptive) return finish({ error: describe(e) })
+    const phase = opened ? '启动蓝牙扫描失败' : '打开蓝牙失败'
+    const code = [e && e.errCode, e && e.errno].find(n => Number.isInteger(n) && Math.abs(n) <= 9999999)
+    const hint = /privacy|隐私/i.test(e && e.errMsg)
+      ? '请检查小程序隐私授权。'
+      : /location|gps|定位/i.test(e && e.errMsg)
+        ? '请检查手机定位开关和微信定位权限。'
+        : describe(e)
+    finish({ error: phase + (code == null ? '' : '（' + code + '）') + '。' + hint })
+  }
   function finish(result) {
     if (closed) return
     closed = true
@@ -28,6 +44,9 @@ function scan(wx, target, done, clock = { now: Date.now, setTimeout, clearTimeou
     if (opened) {
       if (discovering) wx.stopBluetoothDevicesDiscovery({})
       wx.closeBluetoothAdapter({})
+    }
+    if (adaptive && started !== undefined) {
+      result.timing = { setupMs: started - openedAt, sampleMs: clock.now() - started }
     }
     done(result)
   }
@@ -64,4 +83,7 @@ function scan(wx, target, done, clock = { now: Date.now, setTimeout, clearTimeou
   wx.openBluetoothAdapter({ success: ready, fail })
   return () => finish({ error: '本轮已取消，未计入结果。' })
 }
-module.exports = { scan }
+function scanForEntry(wx, target, done, clock) {
+  return scan(wx, target, done, clock, true)
+}
+module.exports = { scan, scanForEntry }

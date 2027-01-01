@@ -47,7 +47,7 @@ function authorize(input, context, cloud, config) {
 }
 
 // One synchronous evaluation per database revision. No side effects outside this copy.
-function createTrial({ cloud, config, createGuestPolicy, guestNotice, now = Date.now, snapshot }) {
+function createTrial({ cloud, config, createGuestPolicy, guestNotice, now = Date.now, snapshot, pilotTiming }) {
   const key = () => randomBytes(16).toString('hex');
   const users = new Map(snapshot ? snapshot.users : []);
   const notices = snapshot ? snapshot.notices : [];
@@ -83,6 +83,7 @@ function createTrial({ cloud, config, createGuestPolicy, guestNotice, now = Date
     user.visit = null;
   }
   function expires(v) {
+    if (pilotTiming && v.stage === 'ready') return pilotTiming.readyUntil(v);
     return v.stage === 'waiting' || v.stage === 'refused' ? v.requested + 300000 : v.since + 30000;
   }
   function summary(time) {
@@ -120,6 +121,7 @@ function createTrial({ cloud, config, createGuestPolicy, guestNotice, now = Date
         changed = policy.owner.decide(id, v.number, action === 'approve', time);
         if (changed) {
           v.stage = action === 'approve' ? 'ready' : 'refused';
+          if (pilotTiming && v.stage === 'ready') v.approvedAt = time;
           if (time >= expires(v)) clear(user);
         }
       } else if (['block', 'unblock', 'revoke'].includes(action)) {
@@ -168,7 +170,7 @@ function createTrial({ cloud, config, createGuestPolicy, guestNotice, now = Date
       if (!visit || event.ticket !== ticket(visit)) return { stage: 'expired' };
       if (action === 'observe' && visit.stage === 'scan') {
         // A client observation is never proof of presence. No real door command exists.
-        if (time - visit.since < 8000 || event.observed !== true ||
+        if (time - visit.since < (pilotTiming ? pilotTiming.scanMs : 8000) || event.observed !== true ||
             !policy.verify(id, visit.number, time)) {
           clear(user);
           return { stage: 'expired' };
