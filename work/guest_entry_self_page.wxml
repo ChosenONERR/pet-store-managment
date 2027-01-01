@@ -1,0 +1,11 @@
+<view class="self">
+  <view class="store">宠速星 · 门口进店</view>
+  <view class="sheet">
+    <view class="tag">离线演示 · 不会开锁</view>
+    <view class="headline">{{screen.title}}</view>
+    <view class="copy">{{screen.hint}}</view>
+    <view class="visitor" wx:if="{{screen.id}}">访客编号 {{screen.id}}</view>
+    <view wx:if="{{seconds}}" class="clock">{{screen.stage === 'limited' ? '还需等待' : '剩余'}} {{seconds}} 秒</view>
+    <button wx:if="{{screen.label}}" disabled="{{screen.stage === 'limited' && seconds > 0}}" data-action="{{screen.action}}" data-number="{{screen.number}}" bindtap="onAction">{{screen.label}}</button>
+  </view>
+</view>

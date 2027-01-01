@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>宠速星 · 门口进店体验</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#252a22;--muted:#68695d;--line:#deded0;--sun:#ffcf32;--pine:#105846}
+body{margin:0;background:#f6f6ec;color:var(--ink);font:16px/1.6 "Microsoft YaHei","PingFang SC",sans-serif}
+main{max-width:1030px;margin:auto;padding:32px 32px 48px}
+header,.spread,.brand,.tools,.row{display:flex;align-items:center;gap:12px}
+header,.spread{justify-content:space-between}
+header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:36px}
+.brand{font-size:20px;font-weight:bold}
+.brand svg{width:36px;height:36px}
+h1,h2,h3,p{margin:0}
+h1{font-size:28px;line-height:1.35;margin:9px 0 12px}
+h2{font-size:26px;letter-spacing:.02em}
+h3{font-size:16px}
+button,select{font:inherit;color:inherit;border:1px solid #d5d7c8;border-radius:12px;padding:10px 16px;background:#fffef9;cursor:pointer;font-weight:bold}
+button:hover:not(:disabled){filter:brightness(.95)}
+button:focus-visible,select:focus-visible{outline:3px solid #3d8475;outline-offset:3px}
+button:disabled{opacity:.55;cursor:default}
+.soft,small,time{font-size:14px;color:var(--muted)}
+.sim{font-weight:bold;font-size:14px;color:var(--pine)}
+.sim:before{content:"";display:inline-block;background:#47a77c;width:8px;height:8px;border-radius:100%;margin-right:8px}
+.grid{display:grid;grid-template-columns:minmax(330px,396px) 1fr;gap:clamp(28px,6vw,76px);align-items:start}
+article{border-radius:30px;overflow:hidden;background:white;box-shadow:0 14px 44px #38261110,0 0 0 1px #412d1010}
+.hero{display:block;width:100%;background:var(--sun)}
+.guest{padding:26px 26px 20px;text-align:center}
+.guest p{min-height:52px;color:#625e54}
+.guest .spread{margin-top:22px;padding-top:14px;border-top:1px dashed var(--line);font-size:14px}
+#clock{font-variant-numeric:tabular-nums;color:var(--pine)}
+.primary{background:var(--sun);border:none;width:100%;min-height:52px;font-size:18px;font-weight:800}
+.action{margin-top:22px;min-height:52px}
+.meter{height:8px;background:#efece0;border-radius:10px;overflow:hidden}
+.meter div{height:100%;background:var(--pine);border-radius:10px;animation:progress 3.3s linear both}
+@keyframes progress{from{width:0}to{width:100%}}
+#waiting{padding:14px 6px}
+[hidden]{display:none!important}
+aside{padding-top:3px}
+.section{padding:22px 0;border-bottom:1px solid var(--line)}
+.row{margin-top:13px}
+.row>*{flex:1;min-width:0}
+#block{flex:0 0 auto;font-size:14px;color:#854236;background:transparent;border:0;padding:7px 4px}
+.green{background:var(--pine);color:white;border-color:var(--pine)}
+.danger{color:#a13220;font-size:14px;border-color:#e0c8bc;background:transparent}
+.legend{font-size:13px;letter-spacing:.15em;color:var(--pine);font-weight:700}
+#help{color:var(--muted);margin-top:6px;font-size:15px}
+select{width:100%;margin-top:5px;padding:9px 7px;font-size:15px}
+.tools{margin-top:10px}.tools label{font-size:14px;color:var(--muted);flex:1;min-width:0}
+.tools select{color:var(--ink)}
+ol{list-style:none;padding:0;margin:10px 0}
+li{display:flex;align-items:center;gap:15px;padding:6px 0;font-size:15px}
+li:first-child{color:var(--pine);font-weight:bold}
+time{font:14px Consolas,monospace}
+.link{border:none;color:var(--pine);padding:6px 0;font-size:14px;background:transparent}
+.foot{font-size:13px;color:var(--muted);margin-top:24px}
+@media(max-width:780px){main{padding:18px 16px 30px;max-width:480px}.grid{grid-template-columns:1fr;gap:28px}header{margin-bottom:22px}.brand{font-size:17px;gap:7px}.sim{font-size:12px}.guest{padding:22px 19px 16px}h1{font-size:24px}.hero{max-height:212px}.row button{font-size:15px;padding:10px 7px}}
+@media(prefers-reduced-motion:reduce){.meter div{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="0" width="40" height="40" rx="13" fill="#ffcf32"/><g fill="#232d22"><ellipse cx="12" cy="15" rx="3" ry="4" transform="rotate(-20 12 15)"/><ellipse cx="20" cy="11" rx="3" ry="4"/><ellipse cx="28" cy="15" rx="3" ry="4" transform="rotate(20 28 15)"/><path d="M10 27 Q10 23 17 19 Q20 17 23 19 Q30 23 30 27 Q29 31 25 30 Q20 28 15 30 Q10 31 10 27"/></g></svg>宠速星 <span class="soft">门口进店</span></div>
+<span class="sim">离线演示 · 不会开锁</span></header>
+<div class="grid">
+<article>
+<svg class="hero" viewBox="0 0 396 210" role="img" aria-label="黄白条纹雨篷下，小狗和猫咪在宠物店门口迎接顾客">
+<rect width="396" height="210" fill="#ffcf32"/>
+<path d="M33 211V27H363V211" fill="#fff3c5" stroke="#382a1b" stroke-width="4"/>
+<g stroke="#382a1b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M105 210V42H291V210" fill="#85bdb0"/>
+<path d="M118 210V53H277V210" fill="#225649"/>
+<path d="M198 54V210" fill="none"/><path d="M124 120L163 81M123 101L143 81M240 110L270 80" stroke="#dce9bd" opacity=".26" stroke-width="6"/>
+<g transform="rotate(-6 201 87)"><path d="M175 80L200 57L225 80" fill="none" stroke-width="2"/>
+<rect x="159" y="72" width="84" height="34" rx="6" fill="white" stroke-width="3"/>
+<text x="201" y="96" text-anchor="middle" fill="#205c46" stroke="none" font-size="19" font-weight="900" font-family="Verdana,sans-serif">OPEN</text></g>
+<path d="M24 2H372L394 34Q394 54 370 54Q346 54 346 34Q346 54 321 54Q296 54 296 34 Q296 54 272 54Q247 54 247 34Q247 54 223 54Q198 54 198 34Q198 54 173 54Q149 54 149 34Q149 54 124 54Q100 54 100 34Q100 54 75 54Q50 54 50 34Q50 54 26 54Q2 54 2 34Z" fill="#fff8e6"/>
+<path d="M65 3L50 34Q50 54 75 54Q100 54 100 34L109 3M155 3L149 34Q149 54 173 54Q198 54 198 34V3M242 3L247 34Q247 54 272 54Q296 54 296 34L286 3M330 3L346 34Q346 54 370 54Q394 54 394 34L372 3" fill="#f4a731"/>
+<path d="M51 209Q52 144 85 128Q140 107 167 146Q182 168 182 209" fill="#fffdf3"/>
+<path d="M88 131Q94 97 68 105Q41 117 45 154Q61 172 88 131M141 129Q154 100 169 116Q195 140 176 161Q155 161 141 129" fill="#a45c31"/>
+<ellipse cx="112" cy="153" rx="56" ry="46" fill="#fffdf3"/>
+<path d="M71 128Q103 96 106 142Q100 163 78 157Q61 150 71 128" fill="#c87e42" stroke="none"/>
+<path d="M88 145v5M136 145v5" stroke-width="7"/>
+<path d="M102 160Q112 156 121 160Q121 165 112 169Q104 165 102 160" fill="#382a1b"/>
+<path d="M103 174Q112 198 122 174" fill="#ec8b73"/>
+<path d="M94 170Q104 180 112 169Q121 180 131 170" fill="none" stroke-width="3"/>
+<path d="M225 209Q214 183 231 155L236 111L266 132Q279 126 297 132L331 109L332 157Q349 187 335 209" fill="#f6a143"/>
+<path d="M258 160Q265 152 271 160M293 160Q301 152 308 160" fill="none"/>
+<path d="M277 170L283 175L288 170Z" fill="#372819"/>
+<path d="M271 179Q278 184 283 175Q289 184 295 179M241 173L214 169M241 182L214 187M323 173L349 168M323 181L348 186" fill="none" stroke-width="3"/>
+<path d="M279 132v9M267 134l-1 5M292 134l2 6" stroke="#9d532c" stroke-width="5"/>
+</g></svg>
+<div class="guest"><span class="legend">顾客手机</span>
+<div aria-live="polite"><h1 id="title"></h1><p id="hint"></p></div>
+<div class="action"><button class="primary" id="action"></button>
+<div id="waiting" hidden><div class="meter"><div></div></div></div></div>
+<div class="spread"><small id="who"></small><span id="clock"></span></div>
+</div></article>
+<aside>
+<div class="spread"><h2>店主核对</h2><button id="pause" class="danger">紧急停用</button></div>
+<section class="section">
+<div class="spread"><h3 id="identity"></h3><span class="sim" id="state"></span></div>
+<p id="help"></p>
+<div class="row" id="approval" hidden><button id="approve" class="green">核对通过</button><button id="refuse">拒绝申请</button></div>
+<div class="row"><button id="revoke">撤销授权</button><button id="block">加入黑名单</button></div>
+</section>
+<section class="section">
+<div class="spread"><h3>到店模拟</h3><button class="link" id="again">重新扫码 ↗</button></div>
+<div class="tools">
+<label>测试顾客<select id="guest"><option>顾客 A</option><option>顾客 B</option></select></label>
+<label>蓝牙环境<select id="signal"><option value="near">门把手旁</option><option value="far">距离过远</option><option value="off">蓝牙关闭</option></select></label>
+</div></section>
+<section class="section"><div class="spread"><h3>本次记录</h3><small>仅当前页面</small></div><ol id="history"></ol></section>
+<p class="foot">本页使用模拟账号和蓝牙信号。刷新页面会清空模拟记录，不影响实际营业。</p>
+</aside>
+</div>
+</main>
+<script src="guest_entry_policy.js"></script>
+<script src="guest_ble_probe/mini/samples.js"></script>
+<script src="guest_entry_self.js"></script>
+<script src="guest_entry_self_page.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {owner, guests} = createSelfService();
+const names = {request:'提交申请',approve:'通过授权',refuse:'拒绝申请',simulated:'模拟进店成功',cancel:'撤回',
+  pause:'暂停入口',resume:'恢复入口',revoke:'撤销授权',block:'加入黑名单',unblock:'解除黑名单',limited:'触发限频'};
+let client, screen, id;
+function scan(target, done) {
+  const mode = $('signal').value;
+  if (mode === 'off') {
+    const t=setTimeout(()=>done({error:'请先打开手机蓝牙，再重新检测。'}),300);
+    return ()=>clearTimeout(t);
+  }
+  const start=Date.now(), samples=collect(parseTarget(target),start);
+  const timer=setInterval(()=>{
+    const now=Date.now();
+    samples.receive([{deviceId:'mock',localName:'DEMO_FRONT01',RSSI:mode==='near'?-61:-92}],now);
+    const result = samples.stable(now) || (now-start>=8000 && samples.summary(now-start));
+    if (result) { clearInterval(timer); done(result); }
+  },350);
+  return ()=>clearInterval(timer);
+}
+function panel() {
+  const data=owner.view(id);
+  $('identity').textContent='访客 '+id;
+  $('state').textContent= !data.enabled?'已停用':data.request?'待核对':({granted:'已授权',blocked:'已拉黑',new:'未授权'})[data.state];
+  $('help').textContent=!data.enabled?'恢复入口后，顾客需要重新扫码。':data.request?'核对顾客手机上的访客编号。通过后仍需顾客亲自确认。':
+    data.state==='granted'?'再次到店只需检测和手动确认。撤销授权立即生效。':
+    data.state==='blocked'?'已阻止这位访客进店。解除后需重新申请。':'先在顾客手机点「申请进店」，再核对访客编号。';
+  $('approval').hidden=!data.request;
+  for(const key of ['approve','refuse']) $(key).onclick=()=>{
+    owner.decide(id,data.request,key==='approve');client.refresh();panel();
+  };
+  $('revoke').hidden=data.state!=='granted';
+  $('block').textContent=data.state==='blocked'?'解除黑名单':'加入黑名单';
+  $('pause').textContent=data.enabled?'紧急停用':'恢复入口';
+  $('history').replaceChildren();
+  for(const e of data.events.slice(0,4)){
+    const li=document.createElement('li'), t=document.createElement('time');
+    t.textContent=new Date(e.time).toLocaleTimeString('zh-CN',{hour12:false});
+    li.append(t,(e.id?e.id+' · ':'')+names[e.kind]);$('history').append(li);
+  }
+  if(!data.events.length)$('history').innerHTML='<li><small>尚无申请或进店记录</small></li>';
+}
+function clock(){
+  const seconds=Math.max(0,Math.ceil((screen.until-Date.now())/1000));
+  $('clock').textContent=screen.stage==='scan'?'自动检测中':seconds?'剩余 '+seconds+' 秒':'';
+  $('action').disabled=screen.stage==='limited'&&seconds>0;
+}
+function render(s) {
+  screen=s;
+  $('title').textContent=s.title;
+  $('hint').textContent=s.hint;
+  $('who').textContent='访客编号 '+id;
+  $('waiting').hidden=s.stage!=='scan';
+  $('action').hidden=!s.label;
+  $('action').textContent=s.label;
+  $('action').onclick=()=>s.action==='retry'?start():client.tap(s.action,s.number);
+  clock();panel();
+}
+function start() {
+  if($('guest').selectedIndex < 0) $('guest').selectedIndex=id==='g2'?1:0;
+  if(client)client.leave();
+  const index=$('guest').selectedIndex;
+  id='g'+(index+1);
+  client=createSelfPage({guest:guests[index],scan,render});
+  client.enter('front');
+}
+$('guest').onchange=$('signal').onchange=$('again').onclick=start;
+$('pause').onclick=()=>{
+  const enabled=owner.view(id).enabled;
+  owner.enable(!enabled);
+  if(enabled){client.leave();client.enter('front')}else start();
+};
+$('block').onclick=()=>{
+  owner.manage(id,owner.view(id).state==='blocked'?'unblock':'block');
+  start();
+};
+$('revoke').onclick=()=>{owner.manage(id,'revoke');client.refresh();panel()};
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)client.leave();else if(screen.stage==='idle')start();
+});
+start();
+setInterval(()=>{client.refresh();clock()},250);
+</script>
+</body>
+</html>

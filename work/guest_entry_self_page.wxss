@@ -1,0 +1,9 @@
+.self { min-height:100vh; background:linear-gradient(#ffcf32 320rpx,#fffaf0 320rpx); color:#30251c; padding:80rpx 32rpx; box-sizing:border-box }
+.store { font-size:32rpx; font-weight:700; margin:0 16rpx 48rpx }
+.sheet { background:white; padding:54rpx 36rpx; border-radius:36rpx; box-shadow:0 12rpx 52rpx #543a2012 }
+.tag,.clock { color:#146155; font-size:28rpx; font-weight:bold }
+.headline { font-size:48rpx; font-weight:800; line-height:1.3; margin:30rpx 0 }
+.copy,.visitor { font-size:31rpx; line-height:1.65; color:#645348; margin:16rpx 0 }
+.visitor { font-weight:700; color:#30251c }
+.sheet button { width:100%; margin-top:42rpx; background:#ffcf32; color:#30251c; border-radius:24rpx; font-size:34rpx; font-weight:bold }
+.sheet button[disabled] { opacity:.5 }

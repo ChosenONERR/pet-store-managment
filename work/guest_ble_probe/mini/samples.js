@@ -79,4 +79,4 @@ function compare(door, far) {
   if (weakestDoor <= strongestFar) return '远处与门口的信号重叠或反向，不能靠强弱区分位置。'
   return '这次两组信号范围分开了。还需换手机、换方向复测，不能据此开门。'
 }
-module.exports = { duration, rounds, parseTarget, collect, compare }
+if (typeof module !== 'undefined') module.exports = { duration, rounds, parseTarget, collect, compare }
