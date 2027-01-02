@@ -16,6 +16,21 @@
 
 ### 顾客门禁隔离演练
 
+**2027-01-02 · 飞书云端直发单次验证**
+
+22:03:25 已通过。店主在腾讯云控制台完成应用密钥配置。独立函数发出一条「无锁直发测试」，平台回执与店主收件一致，回读唯一记录为 sent，耗时 1370 毫秒。一次性测试凭据已消耗，禁止重发。授权和无锁演练均保持暂停。
+
+- [guest_notice 独立事件函数](work/guest_entry_direct.mjs) 由[白名单组装器](work/guest_entry_direct_build.mjs) 打包，使用[飞书适配](work/guest_entry_dispatch_feishu.mjs)、微信服务端 SDK 和 guest_dispatch_v1 的独立通知记录 notice_smoke_01。check 只检查配置格式及绑定，不发信。directSmoke 仅允许两分钟内一次性测试凭据匹配的固定模板。云端请求飞书应用访问凭证并直发给已核对的店主。禁止手机传入收件人或消息，拒绝转发历史记录。
+- 本次没有公开 HTTP 路由、定时触发器、设备或本机消息转发。常规业务事件尚未启用。只有云函数运行时接收店主在腾讯云控制台设置的 NOTICE_SECRET。禁止打印配置、下载含密钥的函数详情、提交凭据或重复调用发送。[离线测试](work/test_guest_entry_direct.mjs) 只使用合成凭据和假请求。结果与后续条件见[安全记录](design/guest_entry_security.md)。
+
+**2027-01-02 · 无锁联调 01**
+
+21:55 已完成双微信真机验收、单次模拟成功和店主本人私聊收件核对。本次私聊额度已用完。新旧两套后台回读均为暂停、版本 5，新演练剩余授权 0。未接设备，未配置飞书云端直发。
+
+- [组装器](work/guest_entry_dispatch_demo_build.mjs) 以白名单生成 guest_dispatch 事件函数包和微信预览。预览使用 [页面逻辑](work/guest_entry_dispatch_demo_phone.js)、[模板](work/guest_entry_dispatch_demo_phone.wxml) 和现有店主样式。模拟入口仅供原双微信，操作依靠按钮及前台刷新，不启用蓝牙、定位、定时触发器或 HTTP 入口。
+- [无锁服务](work/guest_entry_dispatch_demo.mjs) 和 [独立执行候选](work/guest_entry_dispatch.mjs) 共享 [单次事务流程](work/guest_entry_dispatch_flow.mjs)。本次云端只装入前者与共享流程，复用微信身份和权限服务，集合固定为 guest_dispatch_v1。管理员专用，独立绑定，仅读写模拟控制、成员、编号、事件、单次占用和通知预览。旧 guest_access 及其集合保持原状。禁止向演练包加入设备或消息发送模块、补发历史记录、直接重跑建表或初始化。
+- [离线用例](work/test_guest_entry_dispatch_demo.mjs) 使用模拟数据库和手机。真实私聊限本次独立演练一条，由本机通过 agent/notify_storefront_owner.mjs 核验授权机器人及店主身份。详见[联调记录](design/guest_entry_security.md)。
+
 **2027-01-02 · 飞书店主私聊与有人监督的独立执行服务，仅本机候选**
 
 - [独立执行服务](work/guest_entry_dispatch.mjs) 由受信服务端按请求调用。confirm 核对店主，begin 记录顾客单击，finish 使用独立现场证明和单次占用，status 供店主只读核实。依赖 guest_entry_access 的微信身份和权限检查、guest_entry_access_store 的事务、guest_entry_lock 的一次执行适配。仅针对一场、一个顾客、一把锁。无公开路由、常驻轮询、重置或自动重试。

@@ -1,0 +1,20 @@
+<view class="ops">
+  <view class="ops-top">
+    <view class="ops-line">
+      <text class="ops-title">宠速星</text>
+      <text class="ops-mark">无锁演练</text>
+      <button class="ops-btn" disabled="{{busy}}" bindtap="refresh">刷新</button>
+    </view>
+  </view>
+  <view class="ops-box">
+    <text class="ops-small">{{owner?'店主核对':'仅供测试'}}</text>
+    <text class="ops-title">{{title}}</text>
+    <text wx:if="{{number}}" class="ops-badge">访客 0001</text>
+    <view class="detail">{{hint}}</view>
+    <view class="ops-tip" wx:if="{{note}}">{{note}}</view>
+    <button wx:if="{{button}}" class="ops-btn ops-primary wide" bindtap="tap" disabled="{{busy}}">{{button}}</button>
+    <button wx:if="{{active&&revoke}}" class="ops-btn wide" bindtap="revoke" disabled="{{busy}}">撤销测试权限</button>
+    <button wx:if="{{active}}" class="ops-btn ops-danger wide" bindtap="pause" disabled="{{busy}}">暂停演练</button>
+  </view>
+  <view class="ops-foot ops-small">无锁联调 01 · 无需蓝牙 · 不操作门锁</view>
+</view>

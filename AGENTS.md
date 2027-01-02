@@ -1,5 +1,11 @@
 # 宠速星经营财务系统
 
+- 店主批准无锁云端直发。work/guest_entry_direct* 保存独立 guest_notice 事件函数及组装器，work/test_guest_entry_direct*.mjs 使用合成凭据验证。只在 guest_dispatch_v1 新增独立测试通知记录，固定已核对的机器人和店主收件人，云端至多私聊一条「无锁直发测试」。应用密钥仅由店主在腾讯云官方控制台配置 NOTICE_SECRET。本机脚本不接收、读取或代填密钥，仅通过函数内检查返回就绪状态。不读取个人登录令牌，不打印密钥、不写入磁盘或代码包。禁止补发、重试、购买、接锁或改动旧记录。
+
+- 2027-01-02 店主批准无锁云端联调。仅新增 guest_dispatch 事件函数、guest_dispatch_v1 管理员专用集合、独立随机密钥和模拟记录，限定原双微信。允许生成微信预览、本机现有机器人仅向店主本人私聊一条「无锁演练」。不上传飞书凭据，不使用旧授权或设备能力，不修改旧数据，不购买。临时测试包仅放本机临时目录 guest_dispatch_test_<随机后缀>/，只含无凭据源码，保留待确认清理。
+
+- 无锁联调候选使用 work/guest_entry_dispatch_flow.mjs 共享单次事务，work/guest_entry_dispatch_demo* 放独立无设备服务、白名单组装及微信预览，work/test_guest_entry_dispatch_demo*.mjs 放离线验证。outputs/guest_dispatch_demo_<时间戳>/phone/ 只放独占新建的预览副本，不提交，不自动清理。无真实开锁模块、设备凭据、蓝牙或定位，不向外开放 HTTP 接口，不改旧预览。云端资源、密钥和私聊依店主本轮单独确认的范围执行。
+
 - 店主确认按请求执行的独立门禁服务与飞书私聊仅在本机开发。work/guest_entry_dispatch* 放服务端候选和通知适配，work/test_guest_entry_dispatch*.mjs 放合成身份、内存事务及假回执测试，设计和进度写入 design/guest_entry_security.md、SYSTEM_MAP.md。店主现场监督，顾客单击，最多尝试一次，结果不明冻结，通知失败不得重开。不复用旧场次或预览授权，不连接真实账号、写入凭据、部署、发信、发令、付费或清理历史记录。到店实锁另行确认。
 
 - 2027-01-02 店主批准一次独立授权联调。仅本店环境新建 guest_access_v1 管理员专用集合、必要索引、初始暂停记录和 guest_access 事件函数，独立随机密钥只在云端配置，限定原店主及原测试顾客微信。允许本人测试申请、管理及核验记录和微信开发者工具预览。work/guest_entry_access_preview* 保存不含凭据的独立页面和组装器，outputs/guest_access_preview_<时间戳>/phone/ 独占新建，仅放测试项目和公开项目配置，不提交，不覆盖，不自动清理。预览码仅本机临时目录。不得导入旧授权、开放普通顾客、接入门锁或定位、发信、改动旧资源、购买、发布或提交预览产物。本次例外仅覆盖下文相应本机限制。

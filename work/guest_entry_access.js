@@ -296,6 +296,12 @@ function accessPrincipal(cloud,config,context){
   const keys=binding(config);
   return Object.freeze({...actor(cloud,config,context,keys),scope:keys.scope});
 }
+function previewPrincipal(cloud,config,context){
+  requireValid(config?.preview===true);
+  const keys=binding(config),who=actor(cloud,config,context,keys);
+  requireValid(who);
+  return Object.freeze({...who,scope:keys.scope});
+}
 async function currentGrant(tx,principal,id,now){
   const c=await control(tx,principal.scope,now);
   requireValid(c.enabled&&guestId(id));
@@ -306,4 +312,4 @@ async function currentGrant(tx,principal,id,now){
   requireValid(p.id===id&&p.state==='granted');
   return {control:c,version:p.version};
 }
-module.exports={service,initialRow,deliverNotice,accessPrincipal,currentGrant};
+module.exports={service,initialRow,deliverNotice,accessPrincipal,previewPrincipal,currentGrant};
