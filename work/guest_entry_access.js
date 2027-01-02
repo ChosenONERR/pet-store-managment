@@ -234,7 +234,8 @@ async function deliver({repo,scope,clock,notifyOwner,version,manual=false}){
     if(!claim)return 'inactive';
     let status='unknown',timer;
     try{
-      const send=Promise.resolve().then(()=>notifyOwner(guestNotice(claim)));
+      const send=Promise.resolve().then(()=>notifyOwner(guestNotice(claim),
+        Object.freeze({...claim,scope,source:'access'})));
       const receipt=await Promise.race([send,new Promise(resolve=>{timer=setTimeout(resolve,3000)})]);
       if(receipt==='sent'||receipt==='failed')status=receipt;
     }catch{/* no retry after an ambiguous result */}finally{clearTimeout(timer)}
@@ -249,7 +250,7 @@ async function deliver({repo,scope,clock,notifyOwner,version,manual=false}){
 }
 // Host-only recovery of a known event. Never exported by the cloud function entry.
 async function deliverNotice({cloud,config,clock=Date.now,notifyOwner,version,manual}){
-  if(!positive(version)||typeof notifyOwner!=='function')return 'inactive';
+  if(config?.preview===true||!positive(version)||typeof notifyOwner!=='function')return 'inactive';
   try{
     const {scope}=binding(config),repo=store(cloud.database({throwOnNotFound:false}));
     return await deliver({repo,scope,clock,notifyOwner,version,manual:manual===true});
@@ -281,7 +282,7 @@ function service({cloud,config,clock=Date.now,notifyOwner}){
       }
       const changed=await repo.atomic(tx=>change(tx,x,who,keys.scope,clock));
       if(!changed.reply)return respond(changed);
-      if(changed.notifyVersion&&notifyOwner){
+      if(config.preview!==true&&changed.notifyVersion&&notifyOwner){
         const status=await deliver({repo,scope:keys.scope,clock,notifyOwner,version:changed.notifyVersion});
         if(who.owner)changed.reply.notice=status;
       }
@@ -289,4 +290,20 @@ function service({cloud,config,clock=Date.now,notifyOwner}){
     }catch{return respond(unavailable())}
   };
 }
-module.exports={service,initialRow,deliverNotice};
+// Host only. Resolve the platform identity before the first await, never from event data.
+function accessPrincipal(cloud,config,context){
+  requireValid(config?.preview===false);
+  const keys=binding(config);
+  return Object.freeze({...actor(cloud,config,context,keys),scope:keys.scope});
+}
+async function currentGrant(tx,principal,id,now){
+  const c=await control(tx,principal.scope,now);
+  requireValid(c.enabled&&guestId(id));
+  const link=await tx.get(id);
+  requireValid(link?.type==='link'&&link.scope===c.scope&&hex(link.subject)&&
+    (principal.owner===true||principal.subject===link.subject));
+  const p=checkMember(await tx.get(link.subject),c);
+  requireValid(p.id===id&&p.state==='granted');
+  return {control:c,version:p.version};
+}
+module.exports={service,initialRow,deliverNotice,accessPrincipal,currentGrant};
