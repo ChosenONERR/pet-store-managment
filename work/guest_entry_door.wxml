@@ -1,0 +1,21 @@
+<view class="arrival">
+  <view class="arrival-card">
+    <image class="arrival-cover" src="/pages/door/store.svg" mode="widthFix" />
+    <view class="arrival-main">
+      <view class="arrival-title">欢迎光临宠速星</view>
+      <view class="arrival-intro">请选择本次到店身份</view>
+      <navigator class="arrival-link arrival-rider" url="/pages/door/rider" hover-class="arrival-pressed">
+        <view class="arrival-icon"><view class="arrival-box"/></view>
+        <view class="arrival-label">我是骑手<view class="arrival-small">扫码开门 · 到店取货</view></view>
+        <view class="arrival-arrow"/>
+      </navigator>
+      <navigator class="arrival-link arrival-guest" url="/pages/door/guest" hover-class="arrival-pressed">
+        <view class="arrival-icon"><view class="arrival-bag"/></view>
+        <view class="arrival-label">我是顾客<view class="arrival-small">进店选购 · 蓝牙检测</view></view>
+        <view class="arrival-arrow"/>
+      </navigator>
+    </view>
+  </view>
+  <view class="arrival-note">测试版本 · 顾客仅模拟进店</view>
+  <navigator class="arrival-back" url="/pages/home" open-type="switchTab">去商城逛逛</navigator>
+</view>

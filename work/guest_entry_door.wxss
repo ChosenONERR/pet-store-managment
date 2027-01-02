@@ -1,0 +1,28 @@
+page{background:#f6f6ec;padding-bottom:0}
+.arrival{padding:38rpx 32rpx calc(30rpx + env(safe-area-inset-bottom));color:#29271f;text-align:center}
+.arrival-card{background:white;overflow:hidden;border-radius:40rpx;box-shadow:0 14rpx 44rpx rgba(56,38,17,.07)}
+.arrival-cover{display:block;width:100%;background:#ffcf32}
+.arrival-main{padding:42rpx 38rpx 48rpx}
+.arrival-title{font-size:46rpx;line-height:1.35;font-weight:800}
+.arrival-intro{margin-top:12rpx;font-size:29rpx;line-height:1.65;color:#615f55}
+.arrival-link{display:flex;align-items:center;text-align:left;padding:30rpx;margin-top:24rpx;border-radius:28rpx;gap:24rpx}
+.arrival-rider{margin-top:38rpx;background:#ffcf32}
+.arrival-guest{background:#105846;color:#fff}
+.arrival-pressed{opacity:.8}
+.arrival-icon{width:82rpx;height:82rpx;border-radius:24rpx;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.32)}
+.arrival-guest .arrival-icon{background:rgba(255,255,255,.15)}
+.arrival-box,.arrival-bag{box-sizing:border-box;width:42rpx;height:36rpx;border:4rpx solid currentColor;border-radius:5rpx;position:relative}
+.arrival-box:before{content:"";position:absolute;left:12rpx;top:0;width:8rpx;height:12rpx;background:currentColor}
+.arrival-box:after{content:"";position:absolute;left:5rpx;bottom:5rpx;width:13rpx;height:4rpx;background:currentColor}
+.arrival-bag{margin-top:9rpx;border-radius:5rpx 5rpx 10rpx 10rpx}
+.arrival-bag:before{content:"";position:absolute;top:-18rpx;left:5rpx;width:16rpx;height:18rpx;border:4rpx solid currentColor;border-bottom:none;border-radius:18rpx 18rpx 0 0}
+.arrival-label{flex:1;font-size:38rpx;font-weight:bold}
+.arrival-small{font-size:26rpx;font-weight:400;margin-top:4rpx}
+.arrival-arrow{width:16rpx;height:16rpx;transform:rotate(45deg);border-top:4rpx solid currentColor;border-right:4rpx solid currentColor;margin-right:8rpx}
+.arrival-kicker,.arrival-back{font-size:29rpx;color:#105846;font-weight:bold;padding:20rpx}
+.arrival-steps{margin-top:28rpx;text-align:left;font-size:29rpx;line-height:1.55}
+.arrival-steps view{display:flex;align-items:flex-start;margin-top:16rpx}
+.arrival-steps text{flex:none;width:44rpx;line-height:44rpx;text-align:center;margin-right:14rpx;border-radius:50%;background:#ffcf32;font-weight:bold}
+.arrival-note,.arrival-tip{font-size:26rpx;color:#68665a;margin-top:30rpx}
+.arrival-code{width:100%;height:560rpx;display:block;margin:24rpx 0 0;background:#fff}
+.arrival-tip{margin-top:6rpx}

@@ -124,4 +124,4 @@ function createSelfMiniPage(guest, wxApi) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = {createSelfPage, createSelfMiniPage};
+if (typeof module !== 'undefined') module.exports = {describeEntry, createSelfPage, createSelfMiniPage};

@@ -1,0 +1,50 @@
+<view class="self">
+  <view class="bar"><text>宠速星 · 门口进店</text><text class="tag">演练 · 不会开锁</text></view>
+  <block wx:if="{{stage === 'owner'}}">
+    <view class="sheet">
+      <view class="tag">店主核对</view>
+      <view class="headline">{{paused ? '自助进店已暂停' : '自助进店已开启'}}</view>
+      <block wx:if="{{!configured}}">
+        <view class="copy">首次设置时，请核对之前测通过的完整蓝牙名称或地址。只需填写一次，顾客无需填写。</view>
+        <input placeholder="完整蓝牙名称或地址" maxlength="36" bindinput="targetInput" disabled="{{busy}}" />
+        <view class="sub">仅上传加盐后的匹配摘要，请确认输入准确。</view>
+      </block>
+      <view wx:if="{{detail}}" class="warn">{{detail}}</view>
+      <button wx:if="{{paused}}" data-action="resume" bindtap="manage" disabled="{{busy}}" loading="{{busy}}">{{configured ? '恢复测试' : '确认设置并开启测试'}}</button>
+      <block wx:else>
+        <view wx:if="{{!member}}" class="copy">请用测试顾客微信扫同一个预览码，检测后申请进店。</view>
+        <block wx:else>
+          <view class="bar"><text>访客 {{member.id}}</text><text class="tag">{{member.status}}</text></view>
+          <block wx:if="{{member.waiting}}">
+            <view class="copy">请当面核对顾客页面上的访客编号。通过后，顾客下次到店无需重复申请。</view>
+            <button data-action="approve" bindtap="manage" disabled="{{busy}}">核对通过</button>
+            <button class="minor" data-action="refuse" bindtap="manage" disabled="{{busy}}">拒绝申请</button>
+          </block>
+          <view wx:elif="{{member.state === 'granted'}}" class="copy">顾客可切回微信，检测通过后手动确认进店。</view>
+          <view wx:elif="{{member.state === 'new'}}" class="copy">等待顾客提交申请。如已提交，请稍候。</view>
+          <button wx:if="{{member.state === 'granted'}}" class="minor" data-action="revoke" bindtap="manage" disabled="{{busy}}">撤销授权</button>
+          <button class="text" data-action="{{member.state === 'blocked' ? 'unblock' : 'block'}}" bindtap="manage" disabled="{{busy}}">{{member.state === 'blocked' ? '解除黑名单' : '加入黑名单'}}</button>
+        </block>
+        <button class="stop" data-action="pause" bindtap="manage" disabled="{{busy}}">紧急停用</button>
+      </block>
+    </view>
+    <view class="sheet" wx:if="{{history.length}}">
+      <view class="tag">最近操作 · 北京时间</view>
+      <view wx:for="{{history}}" wx:key="key" class="bar log"><text>{{item.text}}</text><text class="sub">{{item.time}}</text></view>
+    </view>
+  </block>
+  <view class="sheet guest" wx:else>
+    <image class="hero" src="/store.svg" mode="widthFix" />
+    <view class="body">
+      <view class="headline">{{title}}</view>
+      <view class="copy">{{hint}}</view>
+      <view wx:if="{{stage === 'loading' || stage === 'scan'}}" class="tag">请保持页面打开…</view>
+      <button wx:if="{{action}}" class="{{action === 'cancel' ? 'minor' : ''}}" bindtap="tap" data-action="{{action}}" disabled="{{busy || (stage === 'limited' && seconds > 0)}}" loading="{{busy}}">{{label}}</button>
+      <view class="bar log" wx:if="{{visitor || seconds}}">
+        <text>{{visitor ? '访客编号 ' + visitor : ''}}</text>
+        <text class="tag" wx:if="{{seconds}}">{{stage === 'limited' ? '还需等待' : '剩余'}} {{seconds}} 秒</text>
+      </view>
+      <view class="sub" wx:if="{{timing}}"><text>{{timing}}</text></view>
+    </view>
+  </view>
+</view>

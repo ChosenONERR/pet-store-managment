@@ -1,0 +1,21 @@
+page{background:#f6f6ec}
+.self{color:#252a22;padding:32rpx}
+.bar{display:flex;align-items:center;justify-content:space-between;font-size:32rpx;font-weight:bold}
+.tag{font-size:26rpx;font-weight:700;color:#105846}
+.sheet{background:#fff;border-radius:40rpx;padding:40rpx;box-shadow:0 14rpx 46rpx #3826110c;margin-top:36rpx;overflow:hidden}
+.guest{padding:0;text-align:center}
+.hero{display:block;width:100%;background:#ffcf32}
+.body{padding:32rpx 40rpx 40rpx}
+.headline{font-size:46rpx;font-weight:800;line-height:1.4;margin:18rpx 0 26rpx}
+.copy{color:#625e54;font-size:30rpx;line-height:1.65;margin:22rpx 0}
+.sheet button{margin-top:30rpx;width:100%;font-size:33rpx;font-weight:bold;color:#30251c;background:#ffcf32;border-radius:22rpx}
+.sheet button:after{border:none}
+.sheet button[disabled]{opacity:.55}
+.sheet .minor{background:#f1f3ec}
+.sheet .text,.sheet .stop,.warn{font-size:28rpx;color:#993b29;background:#fff}
+.sheet .stop{background:#fff0ea}
+input{padding:20rpx;background:#f6f6ec;border-radius:16rpx;font-size:30rpx}
+.log,.sub{font-size:26rpx;color:#676a5e;font-weight:400}
+.log{margin-top:26rpx;border-top:1rpx dashed #deded0;padding-top:22rpx}
+.sub,.warn{margin-top:18rpx}
+.log .sub{margin:0}

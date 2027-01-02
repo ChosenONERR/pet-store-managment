@@ -1,0 +1,21 @@
+<view class="arrival">
+  <view class="arrival-card arrival-main">
+    <view class="arrival-kicker">骑手取货</view>
+    <block wx:if="{{poster && !failed}}">
+      <view class="arrival-title">先保存，再扫码取货</view>
+      <view class="arrival-steps">
+        <view><text>1</text>长按下方骑手码，选「保存图片」</view>
+        <view><text>2</text>返回微信，点「＋」→「扫一扫」</view>
+        <view><text>3</text>点「相册」，选刚保存的骑手码</view>
+      </view>
+      <image class="arrival-code" src="{{poster}}" mode="aspectFit" show-menu-by-longpress="{{true}}" binderror="imageError" bindtap="enlarge" aria-label="骑手码，长按保存图片或轻点放大" />
+      <view class="arrival-tip">轻点可放大，再长按保存</view>
+      <view class="arrival-note">无法保存或识别？请直接扫门上的原骑手码。</view>
+    </block>
+    <block wx:else>
+      <view class="arrival-title">{{failed ? '骑手码加载失败' : '请扫门上的骑手码'}}</view>
+      <view class="arrival-intro">打开微信「扫一扫」，扫描玻璃门上的原骑手码，按原流程开门取货。</view>
+    </block>
+  </view>
+  <navigator class="arrival-back" open-type="navigateBack" delta="1">重新选择身份</navigator>
+</view>
