@@ -17,7 +17,7 @@ const labels={
 const ownerActions={paused:'resume',waiting:'approve',granted:'confirm'};
 const guestActions={new:'request',ready:'begin'};
 
-function page(wx,env){
+function page(wx,env,demoVersion=1){
   return {
     data:{title:'正在核对微信',busy:true},
     onLoad(){this.serial=0},
@@ -31,7 +31,7 @@ function page(wx,env){
     async call(action,fields={}){
       try{
         const r=await wx.cloud.callFunction({name:'guest_dispatch',config:{env},
-          data:{action,demoVersion:1,...fields}});
+          data:{action,demoVersion,...fields}});
         return r.result||{};
       }catch{return {stage:'unavailable'}}
     },
@@ -43,7 +43,10 @@ function page(wx,env){
       if(stage==='paused'&&!result.initial){action=null;hint='本次演练已结束。'}
       if(stage==='new'&&!owner)title='申请进店权限';
       if(stage==='ready'&&owner)hint='请在 90 秒内切回测试顾客微信。';
-      if(stage==='simulated'&&owner)hint+=result.preview?' 已生成通知预览。':' 通知预览待核实。';
+      if(stage==='simulated'&&owner){
+        if(demoVersion===2)hint+=result.notice==='sent'?' 飞书已发送。':' 飞书送达待核实，请勿重复操作。';
+        else hint+=result.preview?' 已生成通知预览。':' 通知预览待核实。';
+      }
       this.current={action,version:result.version};
       const active=owner&&stage!=='paused';
       this.setData({owner,title,hint,button:action?button:'',busy:false,active,

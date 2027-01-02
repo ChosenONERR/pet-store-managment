@@ -9,7 +9,7 @@ const id='g1';
 const denied={stage:'denied'};
 const actions=['view','resume','request','approve','confirm','begin','finish','revoke','pause'];
 function check(ok){if(!ok)throw Error()}
-export function demo({cloud,config,clock=Date.now}){
+export function demo({cloud,config,clock=Date.now,publish}){
   check(collection==='guest_dispatch_v1'&&config.preview===true);
   const access=service({cloud,config,clock});
   return async(event,context)=>{
@@ -17,7 +17,7 @@ export function demo({cloud,config,clock=Date.now}){
     try{who=previewPrincipal(cloud,config,context)}catch{return denied}
     try{
       const {action,version,ticket}=event;
-      if(event.demoVersion!==1||!actions.includes(action))return denied;
+      if(event.demoVersion!==(publish?2:1)||!actions.includes(action))return denied;
       const owner=who.owner;
       if(action!=='view'&&owner!==['resume','approve','confirm','revoke','pause'].includes(action))return denied;
       const repo=store(cloud.database({throwOnNotFound:false}));
@@ -40,11 +40,16 @@ export function demo({cloud,config,clock=Date.now}){
       if(link)check(member?.type==='member'&&member.id===id&&member.scope===who.scope);
       if(action==='request'){
         if(gate||view.stage!=='new'||version!==view.version)return denied;
-        return {stage:(await invoke('request',{version,modeVersion:view.modeVersion})).stage};
+        const result=await invoke('request',{version,modeVersion:view.modeVersion});
+        if(publish&&result.stage==='waiting'&&result.version===c.version+1)
+          await publish(repo,'request',result.version);
+        return {stage:result.stage};
       }
       if(action==='approve'||action==='revoke'){
         if(!member||member.version!==version||action==='approve'&&gate)return denied;
-        return {stage:(await invoke(action,{id,version})).stage};
+        const result=await invoke(action,{id,version});
+        if(publish&&action==='revoke'&&result.stage==='saved')await publish(repo,'revoke',c.version+1);
+        return {stage:result.stage};
       }
       const grant=member?.version||0;
       if(member?.state!=='granted'){
@@ -60,6 +65,7 @@ export function demo({cloud,config,clock=Date.now}){
         },
         notifyOwner:async(_,event)=>{
           if(event.kind!=='simulated')return 'failed';
+          if(publish)return publish(repo,'simulated',event.revision);
           const text='【无锁演练】'+guestNotice(event);
           await repo.atomic(tx=>tx.insert('demo_notice',{type:'preview',scope:who.scope,
             revision:event.revision,at:event.time,text}));
@@ -83,6 +89,7 @@ export function demo({cloud,config,clock=Date.now}){
           (clock()>=end||clock()-gate.confirmed>=90000||stage==='sampling'&&clock()-gate.click>=15000))
           stage='expired';
         preview=status?.notice==='preview';
+        if(publish&&owner)return {owner,version:grant,stage,notice:status.notice};
       }
       return {owner,version:grant,stage,preview};
     }catch{return {stage:'unavailable'}}

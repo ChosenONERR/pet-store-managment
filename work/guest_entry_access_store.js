@@ -3,24 +3,24 @@
 const collection='guest_access_v1';
 const PAGE=8;
 
-function store(db){
+function store(db,prefix=''){
   function documents(source){
     const table=source.collection(collection);
     return {
       async get(key){
-        const res=await table.doc(key).get();
+        const res=await table.doc(prefix+key).get();
         if(res?.data===null)return null;
-        if(!res?.data||res.data._id!==key)throw Error();
-        return res.data;
+        if(!res?.data||res.data._id!==prefix+key)throw Error();
+        return {...res.data,_id:key};
       },
       async insert(key,row){
-        const result=await table.add({data:{_id:key,...row}});
-        if(!result||result._id!==key)throw Error();
+        const result=await table.add({data:{...row,_id:prefix+key}});
+        if(!result||result._id!==prefix+key)throw Error();
       },
       async replace(key,row){
         const {_id,...data}=row;
         if(_id!==key)throw Error();
-        const result=await table.doc(key).set({data});
+        const result=await table.doc(prefix+key).set({data});
         if(!result||result.errCode||result.stats?.created>0)throw Error();
       }
     };
@@ -43,6 +43,7 @@ function store(db){
     },
     // Cursor is a unique server revision, not a database key or an offset.
     async page(filter,before,waitingAfter){
+      if(prefix)throw Error();
       const where={...filter};
       if(before)where.version=db.command.lt(before);
       if(waitingAfter)where.until=db.command.gt(waitingAfter);

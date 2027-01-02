@@ -2,7 +2,14 @@ import {createHash} from 'node:crypto';
 import {guestNotice} from './guest_entry_notice.js';
 
 const base='https://open.feishu.cn/open-apis/';
+const businessText={
+  request:'访客 0001 申请进店，请在无锁联调 02 中核对。申请 5 分钟内有效。',
+  simulated:'访客 0001 模拟进店成功，未操作门锁。',
+  revoke:'已撤销访客 0001 的演练权限。',
+  timeout:'模拟超时告警。测试请求已冻结，未重试，未操作门锁。'
+};
 const channels={
+  business:Object.keys(businessText),
   direct:['smoke'],
   access:['request','pause','resume','block','revoke'],
   dispatch:['unlocked','failed','uncertain','not_sent']
@@ -42,7 +49,7 @@ export function ownerChannel({enabled,source,scope,since,appId,appSecret,openId,
   async function getToken(now){
     if(cached&&cached.from<=now&&now<cached.until)return cached.token;
     if(!pending)pending=post('auth/v3/tenant_access_token/internal',
-      {app_id:appId,app_secret:appSecret},source==='direct'?3000:1000).then(r=>{
+      {app_id:appId,app_secret:appSecret},['direct','business'].includes(source)?3000:1000).then(r=>{
       const token=r?.tenant_access_token;
       if(r?.code!==0||typeof token!=='string'||!/^\S+$/.test(token)||
         !Number.isSafeInteger(r.expire)||r.expire<=60)throw Error();
@@ -61,7 +68,8 @@ export function ownerChannel({enabled,source,scope,since,appId,appSecret,openId,
         event.time<since||event.time>now||now-event.time>=15000)return 'failed';
       const {kind,id,time,revision,reason}=event;
       if(source==='direct'&&(revision!==1||id!==null))return 'failed';
-      const text=source==='direct'?
+      if(source==='business'&&(id!=='g1'||!Number.isSafeInteger(revision)||revision<1))return 'failed';
+      const text=source==='business'?'【无锁演练】宠速星 · 顾客门禁\n'+businessText[kind]:source==='direct'?
         '【无锁直发测试】宠速星 · 顾客门禁\n这条私聊由云函数直接发送，无需店内电脑转发。\n没有真实进店申请，未操作门锁。':
         guestNotice({kind,id,time,revision,reason});
       const uuid=digest([scope,source,revision,kind,id,time]).slice(0,40);
@@ -71,7 +79,7 @@ export function ownerChannel({enabled,source,scope,since,appId,appSecret,openId,
       sending=true;
       const result=await post('im/v1/messages?receive_id_type=open_id',{
         receive_id:openId,msg_type:'text',content:JSON.stringify({text}),uuid
-      },source==='direct'?3500:1500,token);
+      },['direct','business'].includes(source)?3500:1500,token);
       if(Number.isInteger(result?.code)&&result.code!==0){cached=null;return 'failed'}
       return result?.code===0&&typeof result.data?.message_id==='string'&&
         result.data.message_id.trim()?'sent':'unknown';

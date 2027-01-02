@@ -81,7 +81,7 @@ export function dispatchFlow({repo,principal,scope,binding,start,end,id,grant,mo
     let notice='unknown',timer;
     try{
       const receipt=await Promise.race([notifyOwner(null,event),
-        new Promise(resolve=>{timer=setTimeout(resolve,3000)})]);
+        new Promise(resolve=>{timer=setTimeout(resolve,kind==='simulated'?7500:3000)})]);
       if(receipt==='sent'||receipt==='failed'||(kind==='simulated'&&receipt==='preview'))notice=receipt;
     }catch{/* delivery is independent of the device result */}finally{clearTimeout(timer)}
     try{
