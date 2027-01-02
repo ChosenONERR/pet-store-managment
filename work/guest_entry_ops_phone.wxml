@@ -1,0 +1,64 @@
+<view class="ops">
+  <view class="ops-top">
+    <view class="ops-line">
+      <text class="ops-title">到店门禁</text><text class="ops-mark">离线演练</text>
+      <button class="ops-btn" bindtap="reload">刷新</button>
+    </view>
+    <view wx:if="{{v}}" class="ops-line">
+      <text class="ops-grow">{{!v.enabled ? '已紧急停用' : v.active ? '暂停放行' : '模拟进店已开启'}}</text>
+      <button class="ops-btn ops-danger" data-action="{{v.mode}}" bindtap="change" disabled="{{v.enabled ? false : !!v.active}}">{{v.modeLabel}}</button>
+    </view>
+  </view>
+  <view wx:if="{{feedback}}" class="ops-tip">{{feedback}}</view>
+  <block wx:if="{{v}}">
+    <view wx:if="{{v.active}}" class="ops-tip ops-danger">
+      {{v.issue}}
+      <button wx:if="{{v.active.stage !== 'reserved'}}" class="ops-btn" bindtap="change" data-action="checked">模拟现场核实</button>
+    </view>
+    <view class="ops-stats">
+      <view wx:for="{{v.stats}}" wx:key="label" class="ops-stat" bindtap="select" data-tab="{{item.key}}" data-filter="{{item.filter}}">
+        <text>{{item.label}}</text><text class="ops-title">{{item.value}}</text>
+      </view>
+    </view>
+    <view class="ops-box">
+      <scroll-view scroll-x class="ops-tabs">
+        <text wx:for="{{v.tabs}}" wx:key="key" class="ops-tab {{v.query.tab===item.key?'ops-selected':''}}" bindtap="select" data-tab="{{item.key}}">{{item.label}}</text>
+      </scroll-view>
+      <view wx:if="{{v.query.tab==='usage'}}" class="ops-entry">
+        <view>{{v.usage.day}} · 本机演示计数</view>
+        <view>读取 {{v.usage.reads}} 次 · 写入 {{v.usage.writes}} 次</view>
+        <view>冲突 {{v.usage.conflicts}} 次 · 异常 {{v.usage.errors}} 次</view>
+        <view class="ops-small">示例数据计入用量。每天满 {{v.usage.alertAt}} 次读取生成一次本地提醒，未获取云端账单。</view>
+      </view>
+      <block wx:else>
+        <view class="ops-line ops-entry">
+          <input type="number" class="ops-grow" placeholder="访客编号" value="{{search}}" maxlength="8" confirm-type="search" bindinput="type" bindconfirm="search"/>
+          <button class="ops-btn ops-primary" bindtap="search">查询</button>
+          <button class="ops-btn" bindtap="select" data-tab="{{v.query.tab}}">重置</button>
+        </view>
+        <view wx:if="{{v.filters.length}}" class="ops-line ops-entry">
+          <picker class="ops-grow" range="{{v.filters}}" range-key="label" value="{{filterIndex}}" bindchange="filter">{{v.filters[filterIndex].label}} ▾</picker>
+          <picker wx:if="{{v.query.tab==='log'||v.query.tab==='notices'}}" mode="date" value="{{date}}" bindchange="date">{{date||'选择日期'}} ▾</picker>
+        </view>
+        <view wx:if="{{!v.count}}" class="ops-entry">暂无符合条件的记录</view>
+        <view wx:for="{{v.rows}}" wx:key="key" wx:for-index="pos" class="ops-entry">
+          <view class="ops-line">
+            <text class="ops-grow ops-name">{{item.name}}</text>
+            <text class="ops-badge {{item.tone==='red'?'ops-danger':''}}">{{item.badge}}</text>
+          </view>
+          <view class="ops-small">{{item.time}} · #{{item.key}}{{item.until?' · 申请有效期 5 分钟':''}}</view>
+          <view wx:if="{{item.preview}}" class="ops-preview">{{item.preview}}</view>
+          <view wx:if="{{item.choices.length}}" class="ops-line ops-actions">
+            <button wx:for="{{item.choices}}" wx:for-item="choice" wx:key="key" class="ops-btn {{choice.key==='approve'?'ops-primary':''}}" data-action="{{choice.key}}" data-index="{{pos}}" bindtap="change">{{choice.label}}</button>
+          </view>
+        </view>
+        <view class="ops-line ops-entry">
+          <text class="ops-grow">{{v.page}} / {{v.pages}} 页</text>
+          <button class="ops-btn" data-step="-1" disabled="{{v.page===1}}" bindtap="page">上一页</button>
+          <button class="ops-btn" data-step="1" disabled="{{v.page===v.pages}}" bindtap="page">下一页</button>
+        </view>
+      </block>
+    </view>
+  </block>
+  <view class="ops-small ops-foot">全部为模拟数据。未连接门锁或发送飞书消息。</view>
+</view>

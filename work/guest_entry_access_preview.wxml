@@ -1,0 +1,40 @@
+<view class="ops">
+  <view class="ops-top">
+    <view class="ops-line">
+      <text class="ops-title">宠速星</text><text class="ops-mark">进店授权联调</text>
+      <button class="ops-btn" bindtap="refresh" disabled="{{busy}}">刷新</button>
+    </view>
+    <view class="ops-line">
+      <text class="ops-grow">{{stage==='owner'?'店主 · '+(enabled?'测试已开启':'测试已暂停'):'仅验证权限 · 不开门'}}</text>
+      <button wx:if="{{stage==='owner'}}" class="ops-btn {{enabled?'ops-danger':''}}" data-key="{{enabled?'pause':'resume'}}" bindtap="manage" disabled="{{busy}}">{{enabled?'暂停测试':'开启授权测试'}}</button>
+    </view>
+  </view>
+  <view wx:if="{{note}}" class="ops-tip">{{note}}</view>
+  <view wx:if="{{stage==='owner'}}" class="ops-box panel">
+    <view class="ops-line">
+      <text wx:for="{{tabs}}" wx:key="key" class="ops-tab {{item.key===tab?'ops-selected':''}}" data-tab="{{item.key}}" bindtap="navigate">{{item.label}}</text>
+    </view>
+    <view wx:if="{{!rows.length}}" class="ops-entry empty">{{busy?'正在加载…':tab==='waiting'?'暂无待审批申请':'暂无记录'}}</view>
+    <view class="ops-entry" wx:for="{{rows}}" wx:key="version" wx:for-index="pos">
+      <view class="ops-line"><text class="ops-name">{{item.name}}</text><text class="ops-badge">{{item.label}}</text></view>
+      <view class="ops-small">{{item.time}} · 第 {{item.version}} 条</view>
+      <view wx:if="{{item.buttons.length}}" class="ops-line ops-actions">
+        <button class="ops-btn {{b.key==='approve'?'ops-primary':''}}" wx:for="{{item.buttons}}" wx:for-item="b" wx:key="key" data-pos="{{pos}}" data-key="{{b.key}}" bindtap="manage" disabled="{{busy}}">{{b.label}}</button>
+      </view>
+    </view>
+    <view wx:if="{{more||previous}}" class="ops-line ops-entry">
+      <button data-tab="prev" class="ops-btn" disabled="{{!previous||busy}}" bindtap="navigate">上一页</button>
+      <button data-tab="next" class="ops-btn" disabled="{{!more||busy}}" bindtap="navigate">下一页</button>
+    </view>
+  </view>
+  <view wx:else class="ops-box panel visitor">
+    <view class="symbol">{{stage==='granted'?'✓':stage==='waiting'?'…':'•'}}</view>
+    <view class="ops-title">{{title}}</view>
+    <view class="explain">{{hint}}</view>
+    <view wx:if="{{number}}" class="ops-name ticket">{{number}}</view>
+    <view wx:if="{{stage==='waiting'}}" class="ops-small">{{seconds?'申请剩余 '+seconds+' 秒':'正在核实最新状态'}}</view>
+    <button wx:if="{{stage==='new'||stage==='waiting'}}" class="ops-btn wide {{stage==='new'?'ops-primary':''}}" bindtap="guestTap" disabled="{{busy}}">{{stage==='new'?'申请进店权限':'撤回申请'}}</button>
+  </view>
+  <view class="ops-foot ops-small">云端联调版 02 · 仅限原两个测试微信</view>
+  <view class="ops-small">不接门锁，不发送飞书通知。测试授权仅在此版本有效。</view>
+</view>

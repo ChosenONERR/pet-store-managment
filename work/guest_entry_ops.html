@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>到店门禁 · 宠速星店主工作台</title>
+<link rel="stylesheet" href="guest_entry_ops.css">
+</head>
+<body>
+<header><div class="wrap">
+<svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true">
+<rect width="48" height="48" rx="15" fill="#ffcf45"/>
+<path d="M10 22 11 9l10 7h6l10-7 1 13q6 17-14 17T10 22Z" fill="#fff9df" stroke="#113e34" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M16 25q2-4 4 0m8 0q2-4 4 0m-11 5q3 5 6 0" fill="none" stroke="#113e34" stroke-linecap="round" stroke-width="2.4"/></svg>
+<b>宠速星</b><span>店主管理</span><strong>离线演练</strong>
+</div></header>
+<main class="wrap">
+<section id="hero">
+<div><h1>到店门禁</h1><p id="state">正在准备演练…</p></div>
+<div class="line"><button data-cmd="refresh">刷新</button><button id="mode" disabled>紧急停用</button></div>
+</section>
+<div id="error" role="alert" hidden></div>
+<div id="content" hidden>
+<div id="alert" hidden></div>
+<div id="stats"></div>
+<div id="grid">
+<section class="card">
+<nav id="tabs" aria-label="管理功能"></nav>
+<div class="tools" id="tools">
+<label>访客编号<input type="search" inputmode="numeric" maxlength="8" id="find" placeholder="如 0017"></label>
+<select aria-label="状态" id="filter"></select>
+<input type="date" aria-label="日期" id="date">
+<button data-cmd="find">查询</button><button data-cmd="clear" class="quiet">重置</button>
+</div>
+<div id="list"></div>
+<footer><span id="count"></span><button data-cmd="back" id="back">上一页</button><button data-cmd="next" id="next">下一页</button></footer>
+</section>
+<aside>
+<section class="sandbox">
+<svg viewBox="0 0 260 108" width="260" height="108" aria-hidden="true">
+<path d="M12 97H248" stroke="#1a4a3d" stroke-width="3" stroke-linecap="round"/>
+<g stroke="#17473b" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
+<path d="M74 96V30h114v66" fill="#fffbea"/>
+<path d="M88 96V37h50v59" fill="#378571"/>
+<path d="M96 85V48h34v37Z" fill="#194638"/><path d="M102 64l10-10m-9 20 18-18" stroke="#53917c"/>
+<path d="M149 46h28v25h-28z" fill="#a6d9c6"/>
+<path d="M76 9h109l15 21q-9 18-23 0-11 18-23 0-11 18-23 0-11 18-23 0-11 18-23 0-12 18-23 0Z" fill="#fffdf1"/>
+<path d="M85 30 94 9h18l-4 21q-11 18-23 0Zm46 0V9h18l5 21q-11 18-23 0Zm46 0-10-21h18l15 21q-9 18-23 0Z" fill="#fca63b"/>
+<path d="M37 96q-6-14 3-23V58l12 8h9l11-8v15q9 10 1 23Z" fill="#fff9e6"/>
+<path d="M48 79v2m15-2v2m-10 4q3 4 6 0M36 94Q17 93 24 79" fill="none"/>
+<path d="M206 96h20l4-20h-28Z" fill="#fff5ce"/>
+<path d="M215 76q-27-18-15-22 9-2 15 22-6-35 6-34 10 1-6 34 12-27 20-18 5 8-20 18" fill="#508770"/>
+</g></svg>
+<h2>模拟一次到店</h2>
+<p>添加申请后，在「待审批」核对编号并通过。再选一位已授权顾客，模拟点击「我要开门」。</p>
+<button id="apply" data-cmd="apply">＋ 添加模拟申请</button>
+<label>顾客<select id="guest"></select></label>
+<label>现场情况<select id="outcome"><option value="acknowledged">到店通过，模拟解锁</option><option value="timeout">回执超时</option><option value="failed">设备明确失败</option><option value="missing">缺少现场证明</option></select></label>
+<button id="arrive" data-cmd="arrive" class="primary">模拟点击「我要开门」</button>
+</section>
+<div class="note">仅使用虚拟数据。演练会快进检测时间，刷新浏览器后重置。不连接门锁或飞书。</div>
+</aside>
+</div>
+</div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script src="guest_entry_ops.js"></script><script src="guest_entry_ops_ui.js"></script>
+<script src="guest_entry_ops_demo.js"></script><script src="guest_entry_ops_web.js"></script>
+</body></html>

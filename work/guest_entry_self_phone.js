@@ -8,11 +8,89 @@ function fingerprint(value,salt,sha256) {
   return target?sha256([salt,target.type,target.value].join(':')):'';
 }
 
+// A positive hint only permits opening the adapter. It never authorizes a visit.
+function precheck(wx,allowed){
+  if(!wx.getSetting||!wx.getPrivacySetting)return;
+  let privacy=false,scope=false;
+  try{
+    wx.getSetting({success:r=>{
+      scope=r?.authSetting?.['scope.bluetooth']===true;
+      if(privacy&&scope)allowed();
+    }});
+    wx.getPrivacySetting({success:r=>{
+      privacy=r?.needAuthorization===false;
+      if(privacy&&scope)allowed();
+    }});
+  }catch{/* Unknown permissions use the regular flow after the server reply. */}
+}
+let guestHint=0;
+function choicePage(wx){
+  return {
+    onShow(){
+      guestHint=0;
+      const check=this.check={};
+      precheck(wx,()=>{if(this.check===check)check.at=Date.now()});
+    },
+    chooseGuest(){guestHint=this.check?.at||0},
+    onHide(){this.check=null},
+    onUnload(){this.check=null}
+  };
+}
+
+// The scanner takes over an already opened or pending adapter only on stage=scan.
+let adapterGeneration=0;
+function prepare(wx,hint){
+  let generation,pending=false,opened=false,finished=false,reader,timeout;
+  function cancel(){
+    if(finished)return;
+    finished=true;
+    clearTimeout(timeout);
+    if(opened&&generation===adapterGeneration)wx.closeBluetoothAdapter({});
+  }
+  function start(){
+    if(finished||pending)return;
+    try{
+      if(wx.getAppAuthorizeSetting().bluetoothAuthorized!=='authorized'||
+          wx.getSystemSetting().bluetoothEnabled!==true)return;
+      pending=true;
+      generation=++adapterGeneration;
+      timeout=setTimeout(cancel,5000);
+      wx.openBluetoothAdapter({
+        success(){
+          if(generation!==adapterGeneration)return;
+          opened=true;
+          if(reader)return reader.success();
+          if(finished)wx.closeBluetoothAdapter({});
+        },
+        fail(error){
+          pending=false;
+          if(reader)reader.fail(error);
+          else cancel();
+        }
+      });
+    }catch{cancel()}
+  }
+  const age=Date.now()-hint;
+  if(hint&&age>=0&&age<5000)start();
+  else precheck(wx,start);
+  return {cancel,parallel:()=>!!reader,take(options){
+    if(finished||!pending){
+      cancel();
+      ++adapterGeneration;
+      return wx.openBluetoothAdapter(options);
+    }
+    finished=true;
+    clearTimeout(timeout);
+    reader=options;
+    if(opened)reader.success();
+  }};
+}
+
 // Filter inside the phone. The scanner sees a fixed alias and still detects mixed devices.
-function listen(wx,match,sha256,done) {
+function listen(wx,match,sha256,done,adapter) {
   let listener;
   const api={
-    openBluetoothAdapter:o=>wx.openBluetoothAdapter(o),
+    openBluetoothAdapter:o=>adapter?adapter.take(o):wx.openBluetoothAdapter(o),
     closeBluetoothAdapter:o=>wx.closeBluetoothAdapter(o),
     startBluetoothDevicesDiscovery:o=>wx.startBluetoothDevicesDiscovery(o),
     stopBluetoothDevicesDiscovery:o=>wx.stopBluetoothDevicesDiscovery(o),
@@ -52,6 +130,8 @@ function phonePage(wx,env,sha256,scan=listen) {
       this.seq++;
       clearInterval(this.clock);
       clearTimeout(this.poll);
+      this.preparing?.cancel();
+      this.preparing=null;
       if(this.cancelScan)this.cancelScan();
       this.cancelScan=this.ticket=this.board=this.digest=this.deadline=this.fresh=null;
       this.setData({stage:'loading',title:'正在核对微信身份',busy:false,action:'',hint:'',
@@ -170,4 +250,4 @@ function phonePage(wx,env,sha256,scan=listen) {
     }
   };
 }
-module.exports={phonePage,fingerprint,listen};
+module.exports={phonePage,fingerprint,listen,choicePage,prepare};
