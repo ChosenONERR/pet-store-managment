@@ -8,6 +8,8 @@ import {cartBundle} from "./checkout_p5_cart_bundle.mjs";
 import {wxEntry} from "./checkout_p5_cart_wx.mjs";
 import {readFile} from "node:fs/promises";
 import {cartOrderHandler,cartOrderService} from "./checkout_p5_cart_order.mjs";
+import {bindStore} from "./checkout_p5_retail_entry.mjs";
+import {paymentHost,triggerName} from "./checkout_p5_retail.mjs";
 import {launchParams} from "./checkout_p5_wechat.mjs";
 import cartCheckout from "./checkout_p5_cart.js";
 import {cashier} from "./checkout_p5_cashier.cjs";
@@ -53,8 +55,20 @@ function fixture(oneCent=false,collectionName=collection){
         const candidates=docs(filter.kind).filter(o=>o.next>min&&o.next<=max&&
           o.appid===filter["value.appid"]&&o.mchid===filter["value.mchid"]&&
           o.status===filter["value.status"]&&o.attempted===filter["value.attempted"]);
-        return {orderBy:()=>({limit:n=>({get:async()=>({data:candidates.sort((a,b)=>a.next-b.next)
-          .slice(0,n).map(value=>({value:structuredClone(value)}))})})})};
+        return {orderBy:()=>({
+          field(fields){
+            assert.deepEqual(fields,{_id:true});
+            return {limit:n=>({get:async()=>{
+              assert.equal(n,1);
+              state.probes=(state.probes||0)+1;
+              if(options.probeError)throw Error("probe unavailable");
+              if(options.badProbe)return options.badProbe;
+              return {data:candidates.length?[{_id:"matched"}]:[]};
+            }})};
+          },
+          limit:n=>({get:async()=>({data:candidates.sort((a,b)=>a.next-b.next)
+            .slice(0,n).map(value=>({value:structuredClone(value)}))})})
+        })};
       }};
     },
     async runTransaction(work){
@@ -647,6 +661,147 @@ async function backendFixture(overrides={},bind,startFromCart=false,table=collec
   const invoke=notification(ref,call.notice,bind?.relay??cartNoticeRelay);
   return {...f,call,invoke,result,http,key,ref};
 }
+
+async function retailTimer(t){
+  const table="checkout_p5_cart_store01";
+  const f=await backendFixture({},undefined,true,table);
+  const {options,rows,db}=f;
+  const prior=process.env.TCB_ENV;
+  process.env.TCB_ENV=env;
+  t.after(()=>{if(prior===undefined)delete process.env.TCB_ENV;else process.env.TCB_ENV=prior;});
+  t.mock.method(Date,"now",()=>options.now);
+  const policy={appid,mchid,env,collection:table,shopOwner:owner("second"),edition:"retail01",
+    audience:"customers",access:"customers",maxAge:108000000,maxDue:999999999,returnValidCoupons:true};
+  const cfg={policy,live:true,floor:at,root:"offline",pair:{appid,env,owner:policy.shopOwner}};
+  const date=new Date(at+28800000).toISOString().slice(0,10);
+  const raw=JSON.stringify({version:1,date,tree:[["猫粮",[]]],rows});
+  const images=Object.fromEntries(rows.flatMap(r=>[r.thumb,...r.gallery]).map(k=>[k,"a".repeat(32)]));
+  const fileContent=Buffer.from(JSON.stringify({raw,revision:sha(raw),updatedAt:at,allowed:[],root:cfg.root,images}));
+  const calls={order:0,pay:0,forward:0};
+  const cloud=role=>({database:()=>db,getWXContext:()=>({}),downloadFile:async()=>{
+    calls[role]++;
+    return {fileContent};
+  }});
+  options.merchant.notifyUrl="https://example.invalid/p5/wechat/notify";
+  const receive=await paymentHost(cloud("pay"),cfg,options.merchant);
+  const handler=bindStore(cloud("order"),cfg,assert.fail,assert.fail,async (target,request)=>{
+    assert.equal(target,env);
+    calls.forward++;
+    return {requestId:"offline",result:await receive({_action:"store_timer",request})};
+  });
+  const tick=extra=>handler({Type:"Timer",TriggerName:triggerName,...extra});
+  const buyer=f.open("shopper",{...policy,access:"members"});
+  const shop=f.open("second",{...policy,access:"members"});
+  return {...f,cfg,tick,buyer,shop,receive,counts:calls};
+}
+
+test("营业补查：全天空闲只读到期标记，不取商品清单、不交接、不写单",async t=>{
+  const {tick,state,options,counts,http}=await retailTimer(t);
+  const before=structuredClone(state.docs);
+  for(let i=0;i<1440;i++){
+    assert.deepEqual(await tick(),{checked:0,attention:0,failed:0});
+    options.now+=60000;
+  }
+  assert.deepEqual(counts,{order:0,pay:0,forward:0});
+  assert.equal(state.probes,2880);
+  assert.deepEqual(state.docs,before);
+  assert.equal(http.length,0);
+});
+
+test("营业补查：到期即查原支付，退款丢回执后仅查退一次，完成后恢复空闲",async t=>{
+  const {tick,buyer,shop,options,counts,docs,mock,calls,http}=await retailTimer(t);
+  const {key}=await buyer(preview());
+  const {order}=await buyer(submit(key));
+  mock.state="SUCCESS";
+  options.now=docs("order")[0].next-1;
+  assert.equal((await tick()).checked,0);
+  assert.equal(counts.order,0);
+  options.now++;
+  assert.equal((await tick()).checked,1);
+  assert.equal(docs("order")[0].status,"paid");
+  assert.equal(docs("wallet")[0][0].status,"redeemed");
+  assert.deepEqual(calls.map(c=>c.action),["prepay","query"]);
+  assert.deepEqual(counts,{order:1,pay:1,forward:1});
+  options.refund=true;
+  mock.lostSubmit=mock.queryDown=true;
+  assert.equal((await shop({action:"refundOrder",orderId:order.id})).order.status,"refunding");
+  mock.queryDown=false;
+  const before=http.length;
+  options.now=docs("order")[0].next-1;
+  assert.equal((await tick()).checked,0);
+  assert.equal(counts.forward,1);
+  options.now++;
+  assert.equal((await tick()).checked,1);
+  assert.equal(docs("order")[0].status,"paid");
+  assert.equal(docs("order")[0].refund.status,"refunded");
+  assert.equal((await buyer({action:"myOrders",offset:0})).orders[0].status,"refunded");
+  assert.equal(docs("wallet")[0][0].status,"available");
+  options.now+=60000;
+  assert.equal((await tick()).checked,0);
+  assert.deepEqual(counts,{order:2,pay:2,forward:2});
+  assert.equal(http.filter(r=>r.method==="POST"&&r.url.includes("/refund/")).length,1);
+  assert.deepEqual(http.slice(before).map(r=>r.method),["GET"]);
+});
+
+test("营业补查：预查询异常不能吞掉到期支付，异常响应不能视作空闲",async t=>{
+  const {tick,buyer,options,counts,docs,mock}=await retailTimer(t);
+  const {key}=await buyer(preview());
+  await buyer(submit(key));
+  options.now+=60000;
+  options.probeError=true;
+  mock.state="SUCCESS";
+  assert.equal((await tick()).checked,1);
+  assert.equal(docs("order")[0].status,"paid");
+  options.probeError=false;
+  const failures=[{},{data:[],code:"FAILED"},{data:[],errCode:-1},{data:[],total:1},
+    {data:[],success:false},{data:[],ok:false}];
+  for(const reply of failures){
+    options.badProbe=reply;
+    options.now+=60000;
+    assert.equal((await tick()).checked,0);
+  }
+  const expected=1+failures.length;
+  assert.deepEqual(counts,{order:expected,pay:expected,forward:expected});
+});
+
+test("营业补查：空闲后到达的支付通知能立即唤醒原单，重复通知不会重复查款",async t=>{
+  const {tick,buyer,options,counts,docs,mock,notification,calls,receive}=await retailTimer(t);
+  const {relay,path}=await import("./checkout_p5_notice.mjs");
+  const {key}=await buyer(preview());
+  await buyer(submit(key));
+  const notify=notification(docs("order")[0].out_trade_no,receive,relay);
+  assert.equal((await tick()).checked,0);
+  assert.ok(docs("order")[0].next>options.now);
+  mock.state="SUCCESS";
+  assert.equal((await notify({},false,path)).status,204);
+  assert.equal((await tick()).checked,1);
+  assert.equal((await notify({},false,path)).status,204);
+  assert.equal((await tick()).checked,0);
+  assert.deepEqual(counts,{order:1,pay:1,forward:1});
+  assert.deepEqual(calls.map(c=>c.action),["prepay","query"]);
+  assert.equal(docs("transaction").length,1);
+});
+
+test("营业补查：无权或未营业不读订单，忽略其他商户、未尝试和已终止的记录",async t=>{
+  const {tick,cfg,state,counts}=await retailTimer(t);
+  assert.ok((await tick({userInfo:{}})).denied);
+  assert.ok((await tick({action:"simulate"})).denied);
+  assert.ok((await tick({TriggerName:"other"})).denied);
+  cfg.live=false;
+  assert.ok((await tick()).locked);
+  assert.equal(state.probes,undefined);
+  cfg.live=true;
+  for(const change of [{mchid:"other"},{appid:"other"},{attempted:false},{next:0},{next:null},{status:"closed"}]){
+    state.docs.set(String(state.docs.size),{kind:"order",value:{appid,mchid,status:"pending",attempted:true,next:at,...change}});
+  }
+  assert.equal((await tick()).checked,0);
+  assert.equal(state.probes,2);
+  assert.deepEqual(counts,{order:0,pay:0,forward:0});
+  cfg.policy.access="members";
+  await assert.rejects(tick(),/营业配置未确认/);
+  assert.equal(state.probes,2);
+  assert.equal(counts.forward,0);
+});
 
 test("限量券：店主开关、最后一张并发争抢、重复领取和库存写入失败回滚",async()=>{
   const {open,docs,options}=fixture();

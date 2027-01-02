@@ -1,5 +1,19 @@
 # 宠速星系统地图与脚本登记表
 
+## 2027-01-02 营业订单补查发布记录（仅 checkoutStoreOrder，发布时停服）
+
+店主授权更新现有订单函数。沿用 storefront/v2/checkout_p5_store_db.mjs 的 storeCloud 和本机 CloudBase CLI，仅按在用 open01/order 版本制作差异包。outputs/checkout_store_retail01/recheck01/ 下 order/ 保存私有候选，attempt 独占记录一次代码更新申请，order.json 仅在新版本生效后保存版本回执。全部仅本机保留供回查，禁止入库、清理、覆盖或盲目重发。仅允许更新订单补查入口及其筛选依赖，保留旧版、定时器、权限、交易服务、回调与数据库配置。不调用真实交易，不启用超限计费，不购买资源。
+
+已完成一次 UpdateFunctionCode 并回读新版本与 recheck01/order.json 一致。包内仅 checkout_p5_cart_order.mjs、checkout_p5_retail_entry.mjs 和 checkout_p5_retail.mjs 的营业策略段有变动，其余 21 个文件逐一比对不变。新订单包与原 bill01 支付包搭配完成 5 项离线补查验证。更新前后已核对私有支付版本、回调、权限、每分钟触发器和关闭的超限按量开关。代码状态 Active，可用状态仍为 InsufficientBalance，未恢复业务。恢复额度后先核对可用性与商品同步时效，再用正常定时记录验证空闲消耗和有单补查，不得重跑旧版发布流程。后续任何依赖 open01 订单版本的专项工具需先核对新回执。
+
+## 2027-01-02 营业订单空闲补查优化（本地验证记录）
+
+保留 checkoutStoreOrder 的 RetailRecheck01 每分钟触发方式。storefront/v2/checkout_p5_retail_entry.mjs 在核对定时来源、环境和营业策略后，复用 checkout_p5_retail.mjs 的 retailPolicy 和 checkout_p5_cart_order.mjs 的 dueOrders。按本应用、商户、已尝试且已到期的条件，在 checkout_p5_cart_store01 分查 pending 支付和 paid 退款候选，每类最多读一个文档 ID。两类明确为空才跳过商品清单下载、交接写入和私有支付调用，空结果不缓存。命中、查询失败或返回异常时走原流程，由私有端重新查单和认领，保留原验签、入账、查退、返券规则。预查不写订单，不发起支付或退款。
+
+checkout_p5_cart_order.test.mjs 用合成数据模拟全天 1,440 轮空闲补查，保留 2,880 次轻量查询，商品清单下载由 2,880 次降至 0，私有补查调用由 1,440 次降至 0。有待办的轮次增加两次预查。已离线验证到期边界、重复通知、退款回执丢失、异常回退和权限隔离。checkout_p5*.test.mjs 和 checkout_retail*.test.mjs 共 240 项通过。
+
+开发验证阶段未触网，未改线上数据、配置、触发器或部署包。后续授权发布记录见上。线上用量、耗时与资源点节省仍待验证。
+
 ## 2026-12-26 微信交易日对账
 
 已按店主授权完成 bill01 更新与 12/23—25 真实验收，两个私有版本均通过营业状态复查。本机 daily_bill.json 自 12/25 账单起启用。旧两日验收入口对第二日的笔数假设不再成立，禁止据此判断当前差异。专项发布工具有独占回执，不可重跑；后续升级需重新核对已启用版本。

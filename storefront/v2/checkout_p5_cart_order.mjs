@@ -56,6 +56,14 @@ export function cartOrderHandler(options){
   return cartOrderService(options).customer;
 }
 
+// The timer's empty-queue check and the private worker must select the same orders.
+export function dueOrders(db,{collection,appid,mchid},status,time){
+  return db.collection(collection).where({kind:"order","value.appid":appid,
+    "value.mchid":mchid,"value.status":status,"value.attempted":true,
+    "value.next":db.command.gt(0).and(db.command.lte(time))})
+    .orderBy("value.next","asc");
+}
+
 export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrders=()=>false,allowPickup=()=>false,
   allowRefund=()=>false,payment,shipping}){
   const {appid,mchid,env,collection,maxAge,maxDue,revision,updatedAt}=policy;
@@ -609,10 +617,7 @@ export function cartOrderService({policy,cloud,readCatalog,now=Date.now,allowOrd
 
   async function tick(){
     check(channel);
-    const due=async status=>db.collection(collection).where({kind:"order","value.appid":appid,
-      "value.mchid":mchid,"value.status":status,"value.attempted":true,
-      "value.next":db.command.gt(0).and(db.command.lte(now()))})
-      .orderBy("value.next","asc").limit(5).get();
+    const due=async status=>dueOrders(db,policy,status,now()).limit(5).get();
     const [{data},{data:refunds}]=await Promise.all([due("pending"),due("paid")]);
     const summary={checked:0,attention:0,failed:0};
     await Promise.all(refunds.map(async({value:o})=>{

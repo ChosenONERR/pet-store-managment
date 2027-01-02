@@ -27,13 +27,16 @@ export function snapshots(cloud,config){
     return pending;
   };
 }
-export function scope(cfg,batch){
+export function retailPolicy(cfg){
   const {policy}=cfg;
   if(policy.edition!=="retail01"||policy.collection!=="checkout_p5_cart_store01"||
     !["pair","customers"].includes(policy.audience)||policy.maxAge!==108000000||
     policy.centSku||policy.ticketCampaign||policy.shopOwner!==cfg.pair.owner||
     cfg.pair.appid!==policy.appid||cfg.pair.env!==policy.env)throw Error("营业策略不符");
-  return {...policy,revision:batch.revision,updatedAt:batch.updatedAt};
+  return policy;
+}
+export function scope(cfg,batch){
+  return {...retailPolicy(cfg),revision:batch.revision,updatedAt:batch.updatedAt};
 }
 export function shelfFor(batch,labels){
   const allowed=new Set(batch.allowed);
